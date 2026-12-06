@@ -146,7 +146,22 @@ function cssToken(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-type TooltipItem = { dataset: { currency?: string; unpaid?: boolean }; parsed: { y: number }; dataIndex: number };
+// Display-only y-axis: the tightest "nice" step (1, 2, 2.5 or 5 × 10ⁿ) that covers the
+// tallest stacked bar in at most 7 intervals, so the top gridline sits just above it.
+function yAxis(datasets: { data: number[] }[]): { max?: number; stepSize?: number } {
+  const n = datasets[0]?.data.length ?? 0;
+  let top = 0;
+  for (let i = 0; i < n; i++) top = Math.max(top, datasets.reduce((acc, d) => acc + (d.data[i] ?? 0), 0));
+  if (top <= 0) return {};
+  const mag = 10 ** Math.floor(Math.log10(top / 7));
+  for (const f of [1, 2, 2.5, 5, 10]) {
+    const step = f * mag;
+    if (Math.ceil(top / step) <= 7) return { max: Math.ceil(top / step) * step, stepSize: step };
+  }
+  return {};
+}
+
+type TooltipItem ={ dataset: { currency?: string; unpaid?: boolean }; parsed: { y: number }; dataIndex: number };
 
 const chartOptions = computed(() => {
   const c = props.colors;
@@ -155,6 +170,7 @@ const chartOptions = computed(() => {
   // The unit every plotted value is in: the base currency, or the tab's own currency.
   const unit = all ? base.value : selected.value;
   const money = (n: number) => `${formatAmount(String(n), unit)} ${unit}`;
+  const axis = yAxis(chartData.value.datasets);
   return {
     maintainAspectRatio: false,
     responsive: true,
@@ -208,12 +224,13 @@ const chartOptions = computed(() => {
       y: {
         stacked: true,
         beginAtZero: true,
+        max: axis.max,
         grid: { color: c.grid },
         border: { display: false },
         ticks: {
           color: c.text,
           font: { family: "DM Sans", size: 11 },
-          maxTicksLimit: 6,
+          stepSize: axis.stepSize,
           callback: (v: number | string) => formatCompact(Number(v)),
         },
       },

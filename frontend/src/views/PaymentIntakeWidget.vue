@@ -10,7 +10,7 @@ import CashInCard from "@/components/dashboard/CashInCard.vue";
 import ReconDonut from "@/components/dashboard/ReconDonut.vue";
 import TopCustomersCard from "@/components/dashboard/TopCustomersCard.vue";
 import NeedsAttentionCard from "@/components/dashboard/NeedsAttentionCard.vue";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 import { useRoute, useRouter } from "vue-router";
 import Tag from "primevue/tag";
@@ -90,35 +90,31 @@ const { data, isError, refetch } = useQuery<DashboardStats>({
 
 const stats = computed(() => data.value);
 
-// The second card row (top customers | needs attention | recent activity) is
-// capped at the height where recent activity shows its fifth row; past that,
-// each card's list scrolls. Rows wrap differently at each width, so the cap is
-// measured, not fixed, and re-measured when the list resizes or reloads.
-const ACTIVITY_ROWS_SHOWN = 5;
-const activityList = ref<HTMLElement | null>(null);
+// The second card row (top customers | needs attention | recent activity) takes
+// the height of the top customers card; the other two cards' lists scroll past
+// it. Top customers sits at its natural height (align-self: start), so it is
+// measured, and re-measured whenever it resizes.
+const topCustomers = ref<{ $el: HTMLElement } | null>(null);
 const rowCap = ref("none");
-function measureRowCap() {
-  const ul = activityList.value;
-  const card = ul?.parentElement;
-  const last = ul?.children[ACTIVITY_ROWS_SHOWN - 1] as HTMLElement | undefined;
-  if (!ul || !card || !last || ul.children.length <= ACTIVITY_ROWS_SHOWN) {
-    rowCap.value = "none";
-    return;
-  }
-  const ulTop = ul.getBoundingClientRect().top;
-  const listOffset = ulTop - card.getBoundingClientRect().top;
-  const rowsBottom = last.getBoundingClientRect().bottom - ulTop + ul.scrollTop;
-  const border = parseFloat(getComputedStyle(card).borderBottomWidth) || 0;
-  rowCap.value = `${Math.ceil(listOffset + rowsBottom + border)}px`;
+function measureRowCap(el: HTMLElement) {
+  rowCap.value = `${el.offsetHeight}px`;
 }
-const activityObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measureRowCap);
-watch(activityList, (el, old) => {
-  if (old) activityObserver?.unobserve(old);
-  if (el) activityObserver?.observe(el);
-  measureRowCap();
-});
-watch(() => stats.value?.recent_activity, () => nextTick(measureRowCap));
-onBeforeUnmount(() => activityObserver?.disconnect());
+const capObserver =
+  typeof ResizeObserver === "undefined"
+    ? null
+    : new ResizeObserver(([entry]) => measureRowCap(entry.target as HTMLElement));
+watch(
+  () => topCustomers.value?.$el,
+  (el, old) => {
+    if (old) capObserver?.unobserve(old);
+    if (el instanceof HTMLElement) {
+      capObserver?.observe(el);
+      measureRowCap(el);
+    } else rowCap.value = "none";
+  },
+  { flush: "post" },
+);
+onBeforeUnmount(() => capObserver?.disconnect());
 
 const {
   data: overview,
@@ -488,6 +484,8 @@ function timeAgo(iso: string) {
       </div>
       <TopCustomersCard
         v-else
+        ref="topCustomers"
+        class="row-sizer"
         :data="overview.top_customers"
         :base="overview.base_currency"
         :period-words="PERIOD_PHRASE[shownPeriod]"
@@ -522,7 +520,7 @@ function timeAgo(iso: string) {
           <AppIcon name="clock" />
           <div>No activity yet. POST a payment to the intake endpoints to see events here.</div>
         </div>
-        <ul v-else ref="activityList" class="rows activity-list">
+        <ul v-else class="rows activity-list">
           <li v-for="a in stats.recent_activity" :key="a.log_id" class="row">
             <StatusTag :status="a.action" />
             <div class="row-main">
@@ -622,9 +620,10 @@ function timeAgo(iso: string) {
 }
 @media (max-width: 1200px) { .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .grid-3 { grid-template-columns: minmax(0, 1fr); } }
-/* Top customers | needs attention | recent activity: capped at five activity
-   rows (--row-cap, measured in the script); each card's list scrolls past that. */
+/* Top customers | needs attention | recent activity: the row takes top customers'
+   natural height (--row-cap, measured in the script); the other lists scroll past it. */
 .grid-capped > * { max-height: var(--row-cap, none); }
+.grid-capped > .row-sizer { align-self: start; max-height: none; }
 
 .dash-card { display: flex; flex-direction: column; min-width: 0; }
 .dash-card-head {
