@@ -9,13 +9,13 @@ import (
 // to the customer, with the PDF attached by the caller. number is the
 // invoice's number, "" when it has none; the balance is the one right after
 // the payment, as on the PDF.
-func receiptEmail(r pdf.ReceiptData, customerName *string, number, ref string) (subj, text, html string) {
+func receiptEmail(r pdf.ReceiptData, br pdf.EmailBranding, customerName *string, number, ref string) email.Message {
 	pay, currency := r.Payment, r.Invoice.Currency
 	subj, invRef := "Payment receipt", "your invoice"
 	if number != "" {
 		subj, invRef = "Payment receipt for invoice "+number, "invoice "+number
 	}
-	brand, footer := pdf.EmailBrand(r.Business)
+	brand, footer := br.Name, br.Footer
 	greeting := "Hi there,"
 	if customerName != nil && *customerName != "" {
 		greeting = "Hi " + *customerName + ","
@@ -37,7 +37,7 @@ func receiptEmail(r pdf.ReceiptData, customerName *string, number, ref string) (
 		rows = append(rows, email.Row{Label: "Invoice status", Value: "Paid in full"})
 	}
 
-	text, html = email.Compose(email.Content{
+	return email.Build(subj, email.Content{
 		Brand:     brand,
 		Preheader: "We received your payment of " + paid + ". Thank you.",
 		Heading:   "Payment received",
@@ -51,5 +51,4 @@ func receiptEmail(r pdf.ReceiptData, customerName *string, number, ref string) (
 		SignOff: pdf.SignOff(brand),
 		Footer:  footer,
 	})
-	return subj, text, html
 }

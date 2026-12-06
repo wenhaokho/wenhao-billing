@@ -465,7 +465,7 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`); err != nil {
 			t.Errorf("text lacks %q:\n%s", want, m.Text)
 		}
 	}
-	for _, want := range []string{`<!DOCTYPE html>`, ">Wenhao Development</td>", `<a href="` + link + `"`, ">Choose a new password</a>", "The link expires in 1 hour"} {
+	for _, want := range []string{`<!DOCTYPE html>`, `alt="Wenhao Development"`, `<a href="` + link + `"`, ">Choose a new password</a>", "The link expires in 1 hour"} {
 		if !strings.Contains(m.HTML, want) {
 			t.Errorf("html lacks %q:\n%s", want, m.HTML)
 		}

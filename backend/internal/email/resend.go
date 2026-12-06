@@ -101,7 +101,14 @@ func (s resendSender) Send(ctx context.Context, m Message) error {
 	if len(m.Attachments) > 0 {
 		atts := make([]map[string]string, 0, len(m.Attachments))
 		for _, a := range m.Attachments {
-			atts = append(atts, map[string]string{"filename": a.Filename, "content": base64.StdEncoding.EncodeToString(a.Content)})
+			att := map[string]string{"filename": a.Filename, "content": base64.StdEncoding.EncodeToString(a.Content)}
+			// An inline image: Resend sends it as a related part the HTML
+			// shows through cid:, not as a file to download.
+			if a.ContentID != "" {
+				att["content_id"] = a.ContentID
+				att["content_type"] = a.ContentType
+			}
+			atts = append(atts, att)
 		}
 		payload["attachments"] = atts
 	}

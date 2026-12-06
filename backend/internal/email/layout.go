@@ -14,7 +14,8 @@ const AppName = "wenhao-billing"
 // Content is one email's body. Compose builds both the plain-text and the
 // HTML body from it, so the two always say the same thing.
 type Content struct {
-	// Brand heads the email: the business's name, or AppName when empty.
+	// Brand names the business: the header logo's alt text and the HTML
+	// title; empty is AppName.
 	Brand string
 	// Preheader is the inbox preview line; it is hidden in the body.
 	Preheader string
@@ -48,12 +49,28 @@ type Action struct {
 	Label, URL string
 }
 
+// LogoCID is the content id of the inline logo attachment; layout.html
+// names it as literal text (src="cid:logo"), which html/template leaves be.
+const LogoCID = "logo"
+
+// logoPNG is the "wenhao" wordmark of the portfolio site (Manrope
+// ExtraBold, white, with its gold dot), rendered at 2x for a 150 x 30 header.
+//
+//go:embed logo.png
+var logoPNG []byte
+
 //go:embed layout.html
 var layoutHTML string
 
 var layout = template.Must(template.New("email").Funcs(template.FuncMap{
 	"lines": func(s string) []string { return strings.Split(s, "\n") },
 }).Parse(layoutHTML))
+
+// LogoAttachment is the inline wordmark every email's header shows; send
+// it with the message (Build does).
+func LogoAttachment() Attachment {
+	return Attachment{Filename: "logo.png", ContentType: "image/png", Content: bytes.Clone(logoPNG), ContentID: LogoCID}
+}
 
 // Compose renders c as a plain-text body and an HTML body.
 func Compose(c Content) (text, html string) {
@@ -63,17 +80,26 @@ func Compose(c Content) (text, html string) {
 	return composeText(c), composeHTML(c)
 }
 
-// ComposeMessage wraps a message the user wrote (a custom email body) in the
-// branded layout. The text body is the message exactly as written.
-func ComposeMessage(brand, message string) (text, html string) {
-	c := Content{Brand: brand}
+// Build is the message with subject and c's bodies and inline logo; the
+// caller adds the recipients and any other attachment.
+func Build(subject string, c Content) Message {
+	text, html := Compose(c)
+	return Message{Subject: subject, Text: text, HTML: html, Attachments: []Attachment{LogoAttachment()}}
+}
+
+// BuildCustom is Build for a message the user wrote (a custom email body),
+// in the branded layout (c's Brand; its other parts are ignored).
+// The text body is the message exactly as written.
+func BuildCustom(subject string, c Content, message string) Message {
+	c = Content{Brand: c.Brand}
 	for _, p := range strings.Split(strings.ReplaceAll(message, "\r\n", "\n"), "\n\n") {
 		if p = strings.Trim(p, "\n"); p != "" {
 			c.Intro = append(c.Intro, p)
 		}
 	}
-	_, html = Compose(c)
-	return message, html
+	m := Build(subject, c)
+	m.Text = message
+	return m
 }
 
 func composeText(c Content) string {

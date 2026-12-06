@@ -118,6 +118,29 @@ func TestResendPayloadIncludesHTMLCcAndAttachments(t *testing.T) {
 	}
 }
 
+// An inline image goes out with its content id and type, so Resend sends it
+// as a related part the HTML shows through cid:; a file keeps neither.
+func TestResendPayloadInlineImage(t *testing.T) {
+	t.Parallel()
+	c := &capture{}
+	s, _ := newResend(t, c, nil)
+	err := s.Send(context.Background(), Message{
+		To: "client@example.com", Subject: "Invoice", Text: "see attached", HTML: `<img src="cid:logo">`,
+		Attachments: []Attachment{
+			{Filename: "invoice.pdf", ContentType: "application/pdf", Content: []byte("%PDF-1.4")},
+			{Filename: "logo.png", ContentType: "image/png", Content: []byte("png"), ContentID: "logo"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAtt := `[{"content":"` + base64.StdEncoding.EncodeToString([]byte("%PDF-1.4")) + `","filename":"invoice.pdf"},` +
+		`{"content":"` + base64.StdEncoding.EncodeToString([]byte("png")) + `","content_id":"logo","content_type":"image/png","filename":"logo.png"}]`
+	if got := mustJSON(c.body["attachments"]); got != wantAtt {
+		t.Errorf("attachments = %s, want %s", got, wantAtt)
+	}
+}
+
 // With no reply-to configured, none is sent (Python's "if smtp_reply_to").
 func TestResendOmitsEmptyReplyTo(t *testing.T) {
 	t.Parallel()

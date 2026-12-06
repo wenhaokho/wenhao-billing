@@ -14,23 +14,22 @@ import (
 // PDF attached by the caller. subject and message are the sender's own; an
 // empty one is the default. A custom message is the text body as written,
 // in the business's branded layout.
-func InvoiceEmail(data pdf.InvoiceData, subject, message string) (subj, text, html string) {
+func InvoiceEmail(data pdf.InvoiceData, br pdf.EmailBranding, subject, message string) email.Message {
 	inv := data.Invoice
 	number := ""
 	if inv.InvoiceNumber != nil {
 		number = *inv.InvoiceNumber
 	}
-	subj = subject
+	subj := subject
 	if subj == "" {
 		subj = "Invoice"
 		if number != "" {
 			subj = "Invoice " + number
 		}
 	}
-	brand, footer := pdf.EmailBrand(data.Business)
+	brand, footer := br.Name, br.Footer
 	if message != "" {
-		text, html = email.ComposeMessage(brand, message)
-		return subj, text, html
+		return email.BuildCustom(subj, email.Content{Brand: brand}, message)
 	}
 
 	greeting := "Hi there,"
@@ -71,7 +70,7 @@ func InvoiceEmail(data pdf.InvoiceData, subject, message string) (subj, text, ht
 	if inv.DueDate.Valid {
 		preheader += ", due " + pdf.FmtDate(inv.DueDate)
 	}
-	text, html = email.Compose(email.Content{
+	return email.Build(subj, email.Content{
 		Brand:     brand,
 		Preheader: preheader + ".",
 		Heading:   subj,
@@ -85,12 +84,11 @@ func InvoiceEmail(data pdf.InvoiceData, subject, message string) (subj, text, ht
 		SignOff: pdf.SignOff(brand),
 		Footer:  footer,
 	})
-	return subj, text, html
 }
 
 // ReminderEmail is the payment reminder for an invoice with outstanding
 // (the cash still to transfer) left to pay, as of now.
-func ReminderEmail(data pdf.InvoiceData, outstanding decimal.Decimal, now time.Time) (subj, text, html string) {
+func ReminderEmail(data pdf.InvoiceData, br pdf.EmailBranding, outstanding decimal.Decimal, now time.Time) email.Message {
 	inv := data.Invoice
 	number := ""
 	if inv.InvoiceNumber != nil {
@@ -100,7 +98,7 @@ func ReminderEmail(data pdf.InvoiceData, outstanding decimal.Decimal, now time.T
 	if number != "" {
 		subj, ref = "Payment reminder: invoice "+number, "invoice "+number
 	}
-	brand, footer := pdf.EmailBrand(data.Business)
+	brand, footer := br.Name, br.Footer
 	greeting := "Hi there,"
 	if data.Customer != nil && data.Customer.Name != "" {
 		greeting = "Hi " + data.Customer.Name + ","
@@ -130,7 +128,7 @@ func ReminderEmail(data pdf.InvoiceData, outstanding decimal.Decimal, now time.T
 	}
 	rows = append(rows, email.Row{Label: "Outstanding balance", Value: amount, Strong: true})
 
-	text, html = email.Compose(email.Content{
+	return email.Build(subj, email.Content{
 		Brand:     brand,
 		Preheader: "Outstanding balance of " + amount + " on " + ref + ".",
 		Heading:   "Payment reminder",
@@ -145,5 +143,4 @@ func ReminderEmail(data pdf.InvoiceData, outstanding decimal.Decimal, now time.T
 		SignOff: pdf.SignOff(brand),
 		Footer:  footer,
 	})
-	return subj, text, html
 }

@@ -33,7 +33,8 @@ func TestReminderEmailDueWording(t *testing.T) {
 		{"2026-12-06", "invoice INV-7 is due on 06 Dec 2026, with an outstanding balance of 250.00 USD."},
 		{"", "invoice INV-7 has an outstanding balance of 250.00 USD."},
 	} {
-		subj, text, html := ReminderEmail(reminderData(tc.due), amount, now)
+		m := ReminderEmail(reminderData(tc.due), pdf.Branding(nil), amount, now)
+		subj, text, html := m.Subject, m.Text, m.HTML
 		if subj != "Payment reminder: invoice INV-7" || !strings.HasPrefix(text, "Hi Acme,\n\n") || !strings.Contains(text, tc.want) {
 			t.Errorf("due %q: subject %q text %q", tc.due, subj, text)
 		}

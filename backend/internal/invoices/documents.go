@@ -165,13 +165,12 @@ func (d documents) send(ctx context.Context, in *sendIn) (*invoiceBody, error) {
 	if err != nil {
 		return nil, err
 	}
-	subject, text, html := InvoiceEmail(data, orDefault(in.Body.Subject, ""), orDefault(in.Body.Message, ""))
-	msg := email.Message{
-		To: to, Cc: cc, Subject: subject, Text: text, HTML: html,
-		Attachments: []email.Attachment{{
-			Filename: pdfFilename(inv.InvoiceNumber, in.InvoiceID), ContentType: "application/pdf", Content: pdfBytes,
-		}},
-	}
+	msg := InvoiceEmail(data, pdf.Branding(data.Business), orDefault(in.Body.Subject, ""), orDefault(in.Body.Message, ""))
+	msg.To, msg.Cc = to, cc
+	// The PDF first, then the inline logo.
+	msg.Attachments = append([]email.Attachment{{
+		Filename: pdfFilename(inv.InvoiceNumber, in.InvoiceID), ContentType: "application/pdf", Content: pdfBytes,
+	}}, msg.Attachments...)
 	msg.IdempotencyKey = email.IdempotencyKey(in.InvoiceID.String(), msg, d.clock.Now())
 	if err := d.mail.Send(ctx, msg); err != nil {
 		return nil, platform.Err(http.StatusBadGateway, "invoice_send_failed", "failed to send invoice email")

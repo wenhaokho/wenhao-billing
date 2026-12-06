@@ -45,7 +45,7 @@ func (n EmailNotifier) NotifyNewDrafts(ctx context.Context, drafts []DraftSummar
 	}
 	subject, text, htmlBody := BuildDraftsDigest(drafts, n.AppBaseURL, brand)
 	for _, to := range emails {
-		if err := n.Sender.Send(ctx, email.Message{To: to, Subject: subject, Text: text, HTML: htmlBody}); err != nil {
+		if err := n.Sender.Send(ctx, email.Message{To: to, Subject: subject, Text: text, HTML: htmlBody, Attachments: []email.Attachment{email.LogoAttachment()}}); err != nil {
 			logger.ErrorContext(ctx, fmt.Sprintf("failed to notify %s about %d new drafts", to, len(drafts)), "err", err)
 		}
 	}

@@ -114,11 +114,10 @@ func (r routes) sendReceipt(ctx context.Context, in *sendReceiptIn) (*sentToBody
 		return nil, err
 	}
 
-	subject, text, html := receiptEmail(loaded, inv.CustomerName, number, ref)
-	msg := email.Message{
-		To: to, Subject: subject, Text: text, HTML: html,
-		Attachments: []email.Attachment{{Filename: "receipt-" + ref + ".pdf", ContentType: "application/pdf", Content: receiptPDF}},
-	}
+	msg := receiptEmail(loaded, pdf.Branding(loaded.Business), inv.CustomerName, number, ref)
+	msg.To = to
+	// The PDF first, then the inline logo.
+	msg.Attachments = append([]email.Attachment{{Filename: "receipt-" + ref + ".pdf", ContentType: "application/pdf", Content: receiptPDF}}, msg.Attachments...)
 	if cc != nil {
 		msg.Cc = strings.Split(*cc, ", ")
 	}
