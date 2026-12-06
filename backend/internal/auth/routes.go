@@ -17,6 +17,7 @@ import (
 
 	"github.com/wenhaokho/wenhao-billing/backend/internal/auth/authdb"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/email"
+	"github.com/wenhaokho/wenhao-billing/backend/internal/pdf"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/platform"
 )
 
@@ -262,16 +263,23 @@ func (r routes) forgotPassword(ctx context.Context, in *forgotPasswordIn) (*forg
 		return nil, err
 	}
 	link := strings.TrimRight(r.cfg.AppBaseURL, "/") + "/reset-password?token=" + token
+	// The header is the business's name; without one the email still goes.
+	brand, err := pdf.LoadBrand(ctx, r.pool)
+	if err != nil {
+		observe.LoggerFrom(ctx).Error("password reset email: business name unavailable", "err", err)
+	}
 	// A failed send is not the caller's business: the token stays valid.
-	if err := r.mail.Send(ctx, resetEmail(u.Email, link)); err != nil {
+	if err := r.mail.Send(ctx, resetEmail(u.Email, link, brand)); err != nil {
 		observe.LoggerFrom(ctx).Error("password reset email failed", "err", err)
 	}
 	return generic, nil
 }
 
 // resetEmail is the password reset message: the link is valid for resetTTL.
-func resetEmail(to, link string) email.Message {
+// brand heads it (the business's name; "" is email.AppName).
+func resetEmail(to, link, brand string) email.Message {
 	text, html := email.Compose(email.Content{
+		Brand:     brand,
 		Preheader: "Use this link within 1 hour to choose a new password.",
 		Heading:   "Reset your password",
 		Greeting:  "Hi,",

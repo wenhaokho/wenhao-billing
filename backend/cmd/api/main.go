@@ -102,7 +102,7 @@ func newServices(cfg platform.Config, pool *pgxpool.Pool, logger *slog.Logger, m
 			Pool: pool, Client: hosting.NewClient(cfg), Logger: logger,
 		}},
 		Notifier: invoices.EmailNotifier{
-			Q: invoicesdb.New(pool), Sender: mail, AppBaseURL: cfg.AppBaseURL, Logger: logger,
+			Q: invoicesdb.New(pool), DB: pool, Sender: mail, AppBaseURL: cfg.AppBaseURL, Logger: logger,
 		},
 	}
 }
@@ -340,7 +340,7 @@ func startScheduler(ctx context.Context, pool *pgxpool.Pool, cfg platform.Config
 var scheduledJobs = func(pool *pgxpool.Pool, cfg platform.Config, logger *slog.Logger, mail email.Sender) []jobs.Job {
 	return []jobs.Job{
 		jobs.RecurringScan(pool, invoices.EmailNotifier{
-			Q: invoicesdb.New(pool), Sender: mail, AppBaseURL: cfg.AppBaseURL, Logger: logger,
+			Q: invoicesdb.New(pool), DB: pool, Sender: mail, AppBaseURL: cfg.AppBaseURL, Logger: logger,
 		}),
 		jobs.UsageLockScan(pool),
 		jobs.HostingEnforcement(func(ctx context.Context, slot time.Time) error {

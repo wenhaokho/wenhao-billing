@@ -15,7 +15,9 @@ import (
 // (notify_users_of_new_drafts, draft_notifications.py). It is best effort:
 // a failure is logged and the next recipient is still tried.
 type EmailNotifier struct {
-	Q          *invoicesdb.Queries
+	Q *invoicesdb.Queries
+	// DB reads the business's name for the header; nil leaves the default.
+	DB         pdf.DBTX
 	Sender     email.Sender
 	AppBaseURL string
 	Logger     *slog.Logger
@@ -35,7 +37,13 @@ func (n EmailNotifier) NotifyNewDrafts(ctx context.Context, drafts []DraftSummar
 		logger.ErrorContext(ctx, "failed to list users for the new-drafts digest", "drafts", len(drafts), "err", err)
 		return
 	}
-	subject, text, htmlBody := BuildDraftsDigest(drafts, n.AppBaseURL)
+	brand := ""
+	if n.DB != nil {
+		if brand, err = pdf.LoadBrand(ctx, n.DB); err != nil {
+			logger.ErrorContext(ctx, "new-drafts digest: business name unavailable", "err", err)
+		}
+	}
+	subject, text, htmlBody := BuildDraftsDigest(drafts, n.AppBaseURL, brand)
 	for _, to := range emails {
 		if err := n.Sender.Send(ctx, email.Message{To: to, Subject: subject, Text: text, HTML: htmlBody}); err != nil {
 			logger.ErrorContext(ctx, fmt.Sprintf("failed to notify %s about %d new drafts", to, len(drafts)), "err", err)
@@ -46,8 +54,9 @@ func (n EmailNotifier) NotifyNewDrafts(ctx context.Context, drafts []DraftSummar
 // BuildDraftsDigest is build_recurring_drafts_email (email.py:152-193). The
 // amount is pdf.FmtAmount (Go change 3: IDR has no decimals) and the
 // HTML escapes every value (Go change 7). Both bodies come from
-// email.Compose, with a link to the Awaiting Finalization queue (/queue).
-func BuildDraftsDigest(drafts []DraftSummary, appBaseURL string) (subject, text, htmlBody string) {
+// email.Compose, with a link to the Awaiting Finalization queue (/queue);
+// brand heads it (the business's name; "" is email.AppName).
+func BuildDraftsDigest(drafts []DraftSummary, appBaseURL, brand string) (subject, text, htmlBody string) {
 	n := len(drafts)
 	s := "s"
 	if n == 1 {
@@ -74,6 +83,7 @@ func BuildDraftsDigest(drafts []DraftSummary, appBaseURL string) (subject, text,
 	}
 	// The template escapes every value (Go change 7).
 	text, htmlBody = email.Compose(email.Content{
+		Brand:     brand,
 		Preheader: fmt.Sprintf("%d draft invoice%s from the recurring billing scan %s your review.", n, s, need),
 		Heading:   fmt.Sprintf("%d draft invoice%s awaiting approval", n, s),
 		Greeting:  "Hi,",

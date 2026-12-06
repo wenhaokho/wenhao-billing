@@ -1,10 +1,28 @@
 package pdf
 
 import (
+	"context"
+	"errors"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/wenhaokho/wenhao-billing/backend/internal/business/businessdb"
 )
+
+// LoadBrand is the business's name for an email's header, "" when the
+// profile or its name is missing (email.Compose then uses email.AppName).
+func LoadBrand(ctx context.Context, q DBTX) (string, error) {
+	b, err := businessdb.New(q).GetProfile(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name, _ := EmailBrand(&b)
+	return name, nil
+}
 
 // EmailBrand is how an email to a customer names the business: name heads
 // the email and signs it, and footer is the name, the address and the

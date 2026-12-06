@@ -442,6 +442,10 @@ func TestForgotPasswordStoresHashNotToken(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	id := a.user(t, adminEmail, "admin")
+	if _, err := a.pool.Exec(t.Context(), `INSERT INTO business_profile (id, name) VALUES (1, 'Wenhao Development')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`); err != nil {
+		t.Fatal(err)
+	}
 	token := a.forgotToken(t)
 	if len(token) != 43 {
 		t.Errorf("token %q: want token_urlsafe(32), 43 characters", token)
@@ -461,7 +465,7 @@ func TestForgotPasswordStoresHashNotToken(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, m.Text)
 		}
 	}
-	for _, want := range []string{`<!DOCTYPE html>`, `<a href="` + link + `"`, ">Choose a new password</a>", "The link expires in 1 hour"} {
+	for _, want := range []string{`<!DOCTYPE html>`, ">Wenhao Development</td>", `<a href="` + link + `"`, ">Choose a new password</a>", "The link expires in 1 hour"} {
 		if !strings.Contains(m.HTML, want) {
 			t.Errorf("html lacks %q:\n%s", want, m.HTML)
 		}
