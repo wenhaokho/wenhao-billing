@@ -77,7 +77,7 @@ func TestSendReceiptHappyPath(t *testing.T) {
 	if m.To != "acme@example.com" || len(m.Cc) != 1 || m.Cc[0] != "me@example.com" {
 		t.Errorf("to %q cc %q", m.To, m.Cc)
 	}
-	if len(m.Attachments) != 1 {
+	if len(m.Attachments) != 2 || m.Attachments[1].ContentID != "logo" {
 		t.Fatalf("%d attachments", len(m.Attachments))
 	}
 	a := m.Attachments[0]

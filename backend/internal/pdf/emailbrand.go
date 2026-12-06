@@ -10,6 +10,19 @@ import (
 	"github.com/wenhaokho/wenhao-billing/backend/internal/business/businessdb"
 )
 
+// EmailBranding is how an email names the business: Name signs it (and is
+// the header logo's alt text), and Footer is the name, the address and the
+// contact details, one per line.
+type EmailBranding struct {
+	Name, Footer string
+}
+
+// Branding is the email branding of business b; a nil b has neither.
+func Branding(b *businessdb.BusinessProfile) EmailBranding {
+	name, footer := EmailBrand(b)
+	return EmailBranding{Name: name, Footer: footer}
+}
+
 // LoadBrand is the business's name for an email's header, "" when the
 // profile or its name is missing (email.Compose then uses email.AppName).
 func LoadBrand(ctx context.Context, q DBTX) (string, error) {

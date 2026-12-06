@@ -154,13 +154,12 @@ func (d documents) send(ctx context.Context, in *sendIn) (*quotationBody, error)
 	if err != nil {
 		return nil, err
 	}
-	subject, text, html := quotationEmail(data, orDefault(in.Body.Subject, ""), orDefault(in.Body.Message, ""))
-	msg := email.Message{
-		To: to, Cc: cc, Subject: subject, Text: text, HTML: html,
-		Attachments: []email.Attachment{{
-			Filename: pdfFilename(q.QuotationNumber, in.QuotationID), ContentType: "application/pdf", Content: pdfBytes,
-		}},
-	}
+	msg := quotationEmail(data, pdf.Branding(data.Business), orDefault(in.Body.Subject, ""), orDefault(in.Body.Message, ""))
+	msg.To, msg.Cc = to, cc
+	// The PDF first, then the inline logo.
+	msg.Attachments = append([]email.Attachment{{
+		Filename: pdfFilename(q.QuotationNumber, in.QuotationID), ContentType: "application/pdf", Content: pdfBytes,
+	}}, msg.Attachments...)
 	msg.IdempotencyKey = email.IdempotencyKey(in.QuotationID.String(), msg, d.clock.Now())
 	if err := d.mail.Send(ctx, msg); err != nil {
 		return nil, platform.Err(http.StatusBadGateway, "quotation_send_failed", "failed to send quotation email")

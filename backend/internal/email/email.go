@@ -21,10 +21,12 @@ type Message struct {
 	IdempotencyKey          string
 }
 
-// Attachment is a file sent with a Message.
+// Attachment is a file sent with a Message. ContentID, when set, makes it an
+// inline image that the HTML body shows as cid:<ContentID> (the logo).
 type Attachment struct {
 	Filename, ContentType string
 	Content               []byte
+	ContentID             string
 }
 
 // Sender delivers a Message.

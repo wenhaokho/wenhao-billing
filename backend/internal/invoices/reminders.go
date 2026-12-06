@@ -194,8 +194,8 @@ func SendReminder(ctx context.Context, tx pgx.Tx, mail email.Sender, d ReminderD
 	if err != nil {
 		return Reminder{}, err
 	}
-	subject, text, html := ReminderEmail(data, d.Amount, now)
-	msg := email.Message{To: d.Recipient, Subject: subject, Text: text, HTML: html}
+	msg := ReminderEmail(data, pdf.Branding(data.Business), d.Amount, now)
+	msg.To = d.Recipient
 	msg.IdempotencyKey = email.IdempotencyKey(id.String(), msg, now)
 	if err := mail.Send(ctx, msg); err != nil {
 		observe.LoggerFrom(ctx).ErrorContext(ctx, "invoices: payment reminder send failed", "invoice_id", id, "channel", in.Channel, "err", err)

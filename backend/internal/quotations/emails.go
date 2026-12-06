@@ -9,23 +9,22 @@ import (
 // the PDF attached by the caller. subject and message are the sender's own;
 // an empty one is the default. A custom message is the text body as
 // written, in the business's branded layout.
-func quotationEmail(data pdf.QuotationData, subject, message string) (subj, text, html string) {
+func quotationEmail(data pdf.QuotationData, br pdf.EmailBranding, subject, message string) email.Message {
 	q := data.Quotation
 	number := ""
 	if q.QuotationNumber != nil {
 		number = *q.QuotationNumber
 	}
-	subj = subject
+	subj := subject
 	if subj == "" {
 		subj = "Quotation"
 		if number != "" {
 			subj = "Quotation " + number
 		}
 	}
-	brand, footer := pdf.EmailBrand(data.Business)
+	brand, footer := br.Name, br.Footer
 	if message != "" {
-		text, html = email.ComposeMessage(brand, message)
-		return subj, text, html
+		return email.BuildCustom(subj, email.Content{Brand: brand}, message)
 	}
 
 	greeting := "Hi there,"
@@ -56,7 +55,7 @@ func quotationEmail(data pdf.QuotationData, subject, message string) (subj, text
 	if q.ValidUntil.Valid {
 		preheader += ", valid until " + pdf.FmtDate(q.ValidUntil)
 	}
-	text, html = email.Compose(email.Content{
+	return email.Build(subj, email.Content{
 		Brand:     brand,
 		Preheader: preheader + ".",
 		Heading:   subj,
@@ -70,5 +69,4 @@ func quotationEmail(data pdf.QuotationData, subject, message string) (subj, text
 		SignOff: pdf.SignOff(brand),
 		Footer:  footer,
 	})
-	return subj, text, html
 }

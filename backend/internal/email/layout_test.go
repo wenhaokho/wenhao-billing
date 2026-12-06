@@ -43,7 +43,7 @@ func TestComposeHTML(t *testing.T) {
 	_, html := Compose(sample())
 	for _, want := range []string{
 		"<!DOCTYPE html>",
-		">Wenhao</td>",
+		`<img src="cid:logo" width="150" height="30" alt="Wenhao"`,
 		"Invoice INV-1</h1>",
 		"First line<br>second line</p>",
 		"font-weight:700;\">100.00 USD</td>",
@@ -86,23 +86,41 @@ func TestComposeDefaultsBrandAndSkipsEmptyParts(t *testing.T) {
 	if text != "Only this.\n" {
 		t.Errorf("text %q", text)
 	}
-	if !strings.Contains(html, ">"+AppName+"</td>") || strings.Contains(html, "<h1") || strings.Contains(html, "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:8px") {
+	if !strings.Contains(html, `alt="`+AppName+`"`) || strings.Contains(html, "<h1") || strings.Contains(html, "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:8px") {
 		t.Errorf("html %s", html)
 	}
 }
 
 // A custom message is the text body as written; its paragraphs and line
 // breaks carry into the HTML.
-func TestComposeMessage(t *testing.T) {
+func TestBuildCustom(t *testing.T) {
 	t.Parallel()
 	msg := "Hi Bob,\r\n\r\nLine one\r\nline two\r\n\r\n\r\nBye <3"
-	text, html := ComposeMessage("Wenhao", msg)
+	m := BuildCustom("Subject", Content{Brand: "Wenhao", Intro: []string{"ignored"}}, msg)
+	text, html := m.Text, m.HTML
 	if text != msg {
 		t.Errorf("text %q", text)
 	}
-	for _, want := range []string{">Hi Bob,</p>", ">Line one<br>line two</p>", ">Bye &lt;3</p>", ">Wenhao</td>"} {
+	for _, want := range []string{">Hi Bob,</p>", ">Line one<br>line two</p>", ">Bye &lt;3</p>", `alt="Wenhao"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("html lacks %q:\n%s", want, html)
 		}
+	}
+}
+
+// Every built message carries the wordmark as the inline image the header
+// shows, and the HTML points at it.
+func TestBuildAttachesLogo(t *testing.T) {
+	t.Parallel()
+	m := Build("Hello", Content{Brand: "Wenhao", Intro: []string{"Hi."}})
+	if m.Subject != "Hello" || len(m.Attachments) != 1 {
+		t.Fatalf("message %+v", m)
+	}
+	a := m.Attachments[0]
+	if a.ContentID != LogoCID || a.ContentType != "image/png" || a.Filename != "logo.png" || !strings.HasPrefix(string(a.Content), "\x89PNG") {
+		t.Errorf("logo attachment %q %q %q", a.Filename, a.ContentType, a.ContentID)
+	}
+	if !strings.Contains(m.HTML, `src="cid:`+LogoCID+`"`) {
+		t.Errorf("html does not show the logo:\n%s", m.HTML)
 	}
 }

@@ -187,7 +187,7 @@ func TestSendInvoiceBodyWithoutWHTUnchanged(t *testing.T) {
 	if m.Subject != "Invoice WH20260002" {
 		t.Errorf("subject %q", m.Subject)
 	}
-	if len(m.Attachments) != 1 || m.Attachments[0].Filename != "invoice-WH20260002.pdf" ||
+	if len(m.Attachments) != 2 || m.Attachments[0].Filename != "invoice-WH20260002.pdf" || m.Attachments[1].ContentID != "logo" ||
 		m.Attachments[0].ContentType != "application/pdf" || !strings.HasPrefix(string(m.Attachments[0].Content), "%PDF-") {
 		t.Errorf("attachments %+v", m.Attachments)
 	}

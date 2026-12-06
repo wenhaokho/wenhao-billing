@@ -417,11 +417,10 @@ func (g gate) sendInvoiceEmail(ctx context.Context, tx pgx.Tx, _ principalRef, i
 		filename = "invoice-" + number + ".pdf"
 	}
 	// The send route's email, so both ways of sending read the same.
-	subject, body, html := invoices.InvoiceEmail(data, text(in.Subject), text(in.Message))
-	msg := email.Message{
-		To: recipient, Subject: subject, Text: body, HTML: html,
-		Attachments: []email.Attachment{{Filename: filename, ContentType: "application/pdf", Content: pdfBytes}},
-	}
+	msg := invoices.InvoiceEmail(data, pdf.Branding(data.Business), text(in.Subject), text(in.Message))
+	msg.To = recipient
+	// The PDF first, then the inline logo.
+	msg.Attachments = append([]email.Attachment{{Filename: filename, ContentType: "application/pdf", Content: pdfBytes}}, msg.Attachments...)
 	msg.IdempotencyKey = email.IdempotencyKey(id.String(), msg, g.clock.Now())
 	// Sent before the status moves and inside the transaction: a
 	// failed send rolls back the spent token and changes nothing, as

@@ -153,7 +153,7 @@ ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`); err != nil {
 	got := map[string]bool{}
 	for _, m := range s.sent {
 		got[m.To] = true
-		if m.Subject != "1 draft invoice awaiting your approval" || !strings.Contains(m.HTML, ">Wenhao Development</td>") {
+		if m.Subject != "1 draft invoice awaiting your approval" || !strings.Contains(m.HTML, `alt="Wenhao Development"`) || len(m.Attachments) != 1 {
 			t.Errorf("mail to %s = %+v", m.To, m)
 		}
 	}

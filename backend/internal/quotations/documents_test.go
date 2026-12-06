@@ -184,7 +184,7 @@ func TestQuotationSendBodyAndLastSentAt(t *testing.T) {
 			if len(m.Cc) != 1 || m.Cc[0] != "me@acme.example" {
 				t.Errorf("cc %q", m.Cc)
 			}
-			if len(m.Attachments) != 1 || m.Attachments[0].Filename != "quotation-Q20260001.pdf" ||
+			if len(m.Attachments) != 2 || m.Attachments[0].Filename != "quotation-Q20260001.pdf" || m.Attachments[1].ContentID != "logo" ||
 				!strings.HasPrefix(string(m.Attachments[0].Content), "%PDF-") {
 				t.Errorf("attachments %+v", m.Attachments)
 			}

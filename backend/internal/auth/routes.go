@@ -295,7 +295,10 @@ func resetEmail(to, link, brand string) email.Message {
 		SignOff: []string{"The " + email.AppName + " team"},
 		Footer:  "You're receiving this because a password reset was requested for " + to + ".",
 	})
-	return email.Message{To: to, Subject: "Reset your " + email.AppName + " password", Text: text, HTML: html}
+	return email.Message{
+		To: to, Subject: "Reset your " + email.AppName + " password", Text: text, HTML: html,
+		Attachments: []email.Attachment{email.LogoAttachment()},
+	}
 }
 
 type resetPasswordIn struct{ Body ResetPasswordRequest }

@@ -414,9 +414,9 @@ func TestSecondCallWithTokenSends(t *testing.T) {
 		!strings.Contains(m.HTML, "Invoice INV-0002</h1>") {
 		t.Fatalf("message to=%q cc=%v subject=%q text=%q", m.To, m.Cc, m.Subject, m.Text)
 	}
-	if len(m.Attachments) != 1 || m.Attachments[0].Filename != "invoice-INV-0002.pdf" || m.Attachments[0].ContentType != "application/pdf" ||
+	if len(m.Attachments) != 2 || m.Attachments[1].ContentID != "logo" || m.Attachments[0].Filename != "invoice-INV-0002.pdf" || m.Attachments[0].ContentType != "application/pdf" ||
 		!bytes.HasPrefix(m.Attachments[0].Content, []byte("%PDF")) {
-		t.Fatalf("attachments %+v, want one invoice PDF", m.Attachments)
+		t.Fatalf("attachments %+v, want the invoice PDF and the logo", m.Attachments)
 	}
 	if m.IdempotencyKey == "" || !strings.HasPrefix(m.IdempotencyKey, id.String()+":") {
 		t.Fatalf("idempotency key %q, want the send route's", m.IdempotencyKey)
@@ -663,7 +663,7 @@ func TestReminderSecondCallWithTokenSends(t *testing.T) {
 	m := sent[0]
 	if m.To != "a@b.com" || m.Subject != "Payment reminder: invoice INV-0002" ||
 		!strings.Contains(m.Text, "invoice INV-0002") || !strings.Contains(m.Text, "Outstanding balance: 1,000.00 USD\n") ||
-		m.HTML == "" || m.Attachments != nil {
+		m.HTML == "" || len(m.Attachments) != 1 || m.Attachments[0].ContentID != "logo" {
 		t.Fatalf("message %+v", m)
 	}
 	if s := g.invoiceStatus(t, id); s != "SENT" {
