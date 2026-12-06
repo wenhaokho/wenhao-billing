@@ -17,7 +17,6 @@ import (
 	"github.com/wenhaokho/wenhao-billing/backend/internal/invoices/invoicesdb"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/pdf"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/platform"
-	"github.com/wenhaokho/wenhao-billing/backend/internal/withholding"
 )
 
 // documents are the routes that render an invoice as a PDF and mail it.
@@ -166,31 +165,9 @@ func (d documents) send(ctx context.Context, in *sendIn) (*invoiceBody, error) {
 	if err != nil {
 		return nil, err
 	}
-	number := ""
-	if inv.InvoiceNumber != nil {
-		number = *inv.InvoiceNumber
-	}
-	defSubject := "Invoice"
-	if number != "" {
-		defSubject = "Invoice " + number
-	}
-	greeting := "there"
-	if data.Customer != nil {
-		greeting = data.Customer.Name
-	}
-	body := "Hi " + greeting + ",\n\n" +
-		"Please find attached invoice " + number + " for " + pdf.FmtAmount(inv.Amount, inv.Currency) + ".\n"
-	if inv.WhtType != "NONE" && inv.WhtType != "" {
-		cash := withholding.ExpectedCash(inv.BalanceDue, inv.WhtAmount, inv.WhtBooked)
-		body += "Amount to transfer (after withholding tax): " + pdf.FmtAmount(cash, inv.Currency) + ".\n"
-	}
-	if inv.DueDate.Valid {
-		body += "Due date: " + inv.DueDate.Time.Format("2006-01-02") + ".\n"
-	}
-	body += "\nThank you."
-
+	subject, text, html := InvoiceEmail(data, orDefault(in.Body.Subject, ""), orDefault(in.Body.Message, ""))
 	msg := email.Message{
-		To: to, Cc: cc, Subject: orDefault(in.Body.Subject, defSubject), Text: orDefault(in.Body.Message, body),
+		To: to, Cc: cc, Subject: subject, Text: text, HTML: html,
 		Attachments: []email.Attachment{{
 			Filename: pdfFilename(inv.InvoiceNumber, in.InvoiceID), ContentType: "application/pdf", Content: pdfBytes,
 		}},

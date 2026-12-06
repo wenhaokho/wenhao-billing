@@ -269,23 +269,25 @@ func (r routes) forgotPassword(ctx context.Context, in *forgotPasswordIn) (*forg
 	return generic, nil
 }
 
-// resetEmail is Python's send_password_reset_email message.
+// resetEmail is the password reset message: the link is valid for resetTTL.
 func resetEmail(to, link string) email.Message {
-	return email.Message{
-		To:      to,
-		Subject: "Reset your wenhao-billing password",
-		Text: "Hi,\n\n" +
-			"A password reset was requested for your wenhao-billing account.\n" +
-			"Open the link below within the next hour to choose a new password:\n\n" +
-			link + "\n\n" +
-			"If you didn't request this, you can ignore this email — your current " +
-			"password will stay active.\n",
-		HTML: "<p>Hi,</p>" +
-			"<p>A password reset was requested for your wenhao-billing account.</p>" +
-			`<p><a href="` + link + `">Reset your password</a> ` +
-			"(link expires in 1 hour).</p>" +
-			"<p>If you didn't request this, you can ignore this email.</p>",
-	}
+	text, html := email.Compose(email.Content{
+		Preheader: "Use this link within 1 hour to choose a new password.",
+		Heading:   "Reset your password",
+		Greeting:  "Hi,",
+		Intro: []string{
+			"We received a request to reset the password for your " + email.AppName + " account (" + to + "). " +
+				"Use the button below to choose a new one.",
+		},
+		Action: &email.Action{Label: "Choose a new password", URL: link},
+		Outro: []string{
+			"The link expires in 1 hour and works once. Resetting your password signs you out on every device.",
+			"If you didn't ask for this, you can ignore this email: your current password stays active.",
+		},
+		SignOff: []string{"The " + email.AppName + " team"},
+		Footer:  "You're receiving this because a password reset was requested for " + to + ".",
+	})
+	return email.Message{To: to, Subject: "Reset your " + email.AppName + " password", Text: text, HTML: html}
 }
 
 type resetPasswordIn struct{ Body ResetPasswordRequest }

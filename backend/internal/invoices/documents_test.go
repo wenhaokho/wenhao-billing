@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -142,10 +143,15 @@ func TestSendInvoiceBodyQuotesAmountToTransfer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	body := onlyMessage(t, app).Text
-	for _, want := range []string{"for 10,204,082 IDR.", "Amount to transfer (after withholding tax): 10,000,000 IDR."} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %q: %q", want, body)
+	m := onlyMessage(t, app)
+	for _, want := range []string{"Invoice total: 10,204,082 IDR\n", "Amount to transfer (after withholding tax): 10,000,000 IDR\n"} {
+		if !strings.Contains(m.Text, want) {
+			t.Errorf("body lacks %q: %q", want, m.Text)
+		}
+	}
+	for _, want := range []string{"Amount to transfer (after withholding tax)", "10,000,000 IDR", "10,204,082 IDR"} {
+		if !strings.Contains(m.HTML, want) {
+			t.Errorf("html lacks %q", want)
 		}
 	}
 }
@@ -162,9 +168,21 @@ func TestSendInvoiceBodyWithoutWHTUnchanged(t *testing.T) {
 	if strings.Contains(m.Text, "Amount to transfer") {
 		t.Errorf("body mentions the transfer: %q", m.Text)
 	}
-	want := "Hi there,\n\nPlease find attached invoice WH20260002 for 1,000,000 IDR.\nDue date: 2026-12-31.\n\nThank you."
-	if m.Text != want {
-		t.Errorf("body %q, want %q", m.Text, want)
+	want := "Hi there,\n\n" +
+		"Thank you for your business. Please find attached invoice WH20260002; a summary is below.\n\n" +
+		"Invoice number: WH20260002\n" +
+		"Due date: 31 Dec 2026\n" +
+		"Amount due: 1,000,000 IDR\n\n" +
+		"The full invoice, with our payment details, is attached as a PDF.\n\n" +
+		"If you have any questions about this invoice, simply reply to this email.\n\n" +
+		"Kind regards,\n"
+	// The issue date is the database's default (today): leave its line out.
+	got := regexp.MustCompile(`(?m)^Issue date: .*\n`).ReplaceAllString(m.Text, "")
+	if got != want {
+		t.Errorf("body %q, want %q", got, want)
+	}
+	if !strings.HasPrefix(m.HTML, "<!DOCTYPE html>") || !strings.Contains(m.HTML, "Invoice WH20260002</h1>") {
+		t.Errorf("html %q", m.HTML)
 	}
 	if m.Subject != "Invoice WH20260002" {
 		t.Errorf("subject %q", m.Subject)
@@ -400,8 +418,8 @@ func TestSendInvoiceCcSubjectAndMessage(t *testing.T) {
 	if len(m.Cc) != 2 || m.Cc[0] != "me@acme.example" || m.Cc[1] != "b@acme.example" {
 		t.Errorf("cc %q", m.Cc)
 	}
-	if m.Subject != "Hello" || m.Text != "Custom body" {
-		t.Errorf("subject %q body %q", m.Subject, m.Text)
+	if m.Subject != "Hello" || m.Text != "Custom body" || !strings.Contains(m.HTML, "Custom body</p>") {
+		t.Errorf("subject %q body %q html %q", m.Subject, m.Text, m.HTML)
 	}
 }
 
@@ -414,7 +432,7 @@ func TestSendInvoiceNoNumberDefaults(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	m := onlyMessage(t, app)
-	if m.Subject != "Invoice" || !strings.Contains(m.Text, "attached invoice  for 1,000,000 IDR.") {
+	if m.Subject != "Invoice" || !strings.Contains(m.Text, "Please find attached our invoice;") || strings.Contains(m.Text, "Invoice number") {
 		t.Errorf("subject %q body %q", m.Subject, m.Text)
 	}
 	if m.Attachments[0].Filename != "invoice-"+id.String()[:8]+".pdf" {

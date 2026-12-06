@@ -3,7 +3,6 @@ package invoices
 import (
 	"context"
 	"fmt"
-	"html"
 	"log/slog"
 	"strings"
 
@@ -46,34 +45,43 @@ func (n EmailNotifier) NotifyNewDrafts(ctx context.Context, drafts []DraftSummar
 
 // BuildDraftsDigest is build_recurring_drafts_email (email.py:152-193). The
 // amount is pdf.FmtAmount (Go change 3: IDR has no decimals) and the
-// HTML escapes every value (Go change 7).
+// HTML escapes every value (Go change 7). Both bodies come from
+// email.Compose, with a link to the Awaiting Finalization queue (/queue).
 func BuildDraftsDigest(drafts []DraftSummary, appBaseURL string) (subject, text, htmlBody string) {
 	n := len(drafts)
 	s := "s"
 	if n == 1 {
 		s = ""
 	}
+	need := "need"
+	if n == 1 {
+		need = "needs"
+	}
 	subject = fmt.Sprintf("%d draft invoice%s awaiting your approval", n, s)
-	intro := fmt.Sprintf("The recurring billing scan generated %d draft invoice%s that need your review and approval:", n, s)
-	const outro = "Each invoice stays in the Awaiting Finalization queue until you approve and issue it."
 	base := strings.TrimRight(appBaseURL, "/")
 
-	lines := []string{"Hi,", "", intro, ""}
-	var rows strings.Builder
+	rows := make([]email.Row, 0, n)
 	for _, d := range drafts {
 		name := "(unknown customer)"
 		if d.CustomerName != nil {
 			name = *d.CustomerName
 		}
-		link := fmt.Sprintf("%s/invoices/%s/edit", base, d.InvoiceID)
-		amount := pdf.FmtAmount(d.Amount, d.Currency)
-		lines = append(lines, fmt.Sprintf("- %s · %s · %s · cycle %s", d.InvoiceNumber, name, amount, d.CycleDate), "  "+link)
-		fmt.Fprintf(&rows, `<li><a href="%s">%s</a> — %s — %s — cycle %s</li>`,
-			html.EscapeString(link), html.EscapeString(d.InvoiceNumber), html.EscapeString(name),
-			html.EscapeString(amount), html.EscapeString(d.CycleDate))
+		rows = append(rows, email.Row{
+			Label: fmt.Sprintf("%s · %s · cycle %s", d.InvoiceNumber, name, d.CycleDate),
+			Value: pdf.FmtAmount(d.Amount, d.Currency),
+			URL:   fmt.Sprintf("%s/invoices/%s/edit", base, d.InvoiceID),
+		})
 	}
-	lines = append(lines, "", outro)
-	text = strings.Join(lines, "\n") + "\n"
-	htmlBody = fmt.Sprintf("<p>Hi,</p><p>%s</p><ul>%s</ul><p>%s</p>", intro, rows.String(), outro)
+	// The template escapes every value (Go change 7).
+	text, htmlBody = email.Compose(email.Content{
+		Preheader: fmt.Sprintf("%d draft invoice%s from the recurring billing scan %s your review.", n, s, need),
+		Heading:   fmt.Sprintf("%d draft invoice%s awaiting approval", n, s),
+		Greeting:  "Hi,",
+		Intro:     []string{fmt.Sprintf("The recurring billing scan generated %d draft invoice%s that %s your review and approval:", n, s, need)},
+		Summary:   rows,
+		Action:    &email.Action{Label: "Open the Awaiting Finalization queue", URL: base + "/queue"},
+		Outro:     []string{"Each invoice stays in the Awaiting Finalization queue until you approve and issue it."},
+		Footer:    "You're receiving this because you're a user of " + email.AppName + ".",
+	})
 	return subject, text, htmlBody
 }

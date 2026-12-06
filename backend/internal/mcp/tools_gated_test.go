@@ -408,7 +408,10 @@ func TestSecondCallWithTokenSends(t *testing.T) {
 		t.Fatalf("%d emails, want 1", len(sent))
 	}
 	m := sent[0]
-	if m.To != "a@b.com" || m.Cc != nil || m.Subject != "Invoice INV-0002" || m.Text != "Please find attached invoice INV-0002." {
+	// The send route's email (invoices.InvoiceEmail).
+	if m.To != "a@b.com" || m.Cc != nil || m.Subject != "Invoice INV-0002" ||
+		!strings.Contains(m.Text, "Please find attached invoice INV-0002; a summary is below.") ||
+		!strings.Contains(m.HTML, "Invoice INV-0002</h1>") {
 		t.Fatalf("message to=%q cc=%v subject=%q text=%q", m.To, m.Cc, m.Subject, m.Text)
 	}
 	if len(m.Attachments) != 1 || m.Attachments[0].Filename != "invoice-INV-0002.pdf" || m.Attachments[0].ContentType != "application/pdf" ||
@@ -659,7 +662,8 @@ func TestReminderSecondCallWithTokenSends(t *testing.T) {
 	}
 	m := sent[0]
 	if m.To != "a@b.com" || m.Subject != "Payment reminder: invoice INV-0002" ||
-		m.Text != "This is a reminder that invoice INV-0002 has an outstanding balance of 1000.0000 USD." || m.Attachments != nil {
+		!strings.Contains(m.Text, "invoice INV-0002") || !strings.Contains(m.Text, "Outstanding balance: 1,000.00 USD\n") ||
+		m.HTML == "" || m.Attachments != nil {
 		t.Fatalf("message %+v", m)
 	}
 	if s := g.invoiceStatus(t, id); s != "SENT" {
@@ -713,7 +717,7 @@ func TestPaymentReminderQuotesExpectedCash(t *testing.T) {
 		t.Fatalf("result %v", res)
 	}
 	sent := g.mail.messages()
-	if len(sent) != 1 || !strings.Contains(sent[0].Text, "outstanding balance of 10000000") {
+	if len(sent) != 1 || !strings.Contains(sent[0].Text, "outstanding balance of 10,000,000 IDR") {
 		t.Fatalf("messages %+v", sent)
 	}
 }

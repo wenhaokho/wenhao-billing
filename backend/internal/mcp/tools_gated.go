@@ -412,21 +412,14 @@ func (g gate) sendInvoiceEmail(ctx context.Context, tx pgx.Tx, _ principalRef, i
 		return Object{}, err
 	}
 	number := text(inv.InvoiceNumber)
-	subject := "Invoice"
 	filename := "invoice-" + id.String()[:8] + ".pdf"
 	if number != "" {
-		subject = "Invoice " + number
 		filename = "invoice-" + number + ".pdf"
 	}
-	if s := text(in.Subject); s != "" {
-		subject = s
-	}
-	body := "Please find attached invoice " + number + "."
-	if m := text(in.Message); m != "" {
-		body = m
-	}
+	// The send route's email, so both ways of sending read the same.
+	subject, body, html := invoices.InvoiceEmail(data, text(in.Subject), text(in.Message))
 	msg := email.Message{
-		To: recipient, Subject: subject, Text: body,
+		To: recipient, Subject: subject, Text: body, HTML: html,
 		Attachments: []email.Attachment{{Filename: filename, ContentType: "application/pdf", Content: pdfBytes}},
 	}
 	msg.IdempotencyKey = email.IdempotencyKey(id.String(), msg, g.clock.Now())

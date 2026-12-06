@@ -233,10 +233,16 @@ func TestSendReceiptBodyExact(t *testing.T) {
 		t.Fatal("not sent")
 	}
 	m := r.mail.Messages()[0]
-	wantText := "Hi Acme Pte Ltd,\n\nWe have received your payment of 400.00 USD against invoice INV-0001 on 2026-08-07.\n" +
-		"Remaining balance: 600.00 USD.\n\nA PDF receipt is attached for your records.\n\nThank you."
-	if m.Subject != "Payment receipt for invoice INV-0001" || m.Text != wantText {
+	wantText := "Hi Acme Pte Ltd,\n\n" +
+		"Thank you for your payment. We have received 400.00 USD against invoice INV-0001 on 07 Aug 2026.\n\n" +
+		"Receipt number: " + ReceiptReference(pay.PaymentID) + "\nInvoice number: INV-0001\nPayment date: 07 Aug 2026\n" +
+		"Amount received: 400.00 USD\nRemaining balance: 600.00 USD\n\n" +
+		"A PDF receipt is attached for your records.\n\n"
+	if m.Subject != "Payment receipt for invoice INV-0001" || !strings.HasPrefix(m.Text, wantText) {
 		t.Errorf("subject %q text %q", m.Subject, m.Text)
+	}
+	if !strings.Contains(m.HTML, "Payment received</h1>") || !strings.Contains(m.HTML, "400.00 USD") {
+		t.Errorf("html %q", m.HTML)
 	}
 	if after := count(); after != before {
 		t.Errorf("rows %d, want %d: send-receipt wrote", after, before)
@@ -249,9 +255,11 @@ func TestSendReceiptBodyExact(t *testing.T) {
 		t.Fatal("not sent")
 	}
 	m = r.mail.Messages()[1]
-	wantText = "Hi Acme Pte Ltd,\n\nWe have received your payment of 1,234,568 IDR against your invoice on 2026-08-07.\n" +
-		"This invoice is now paid in full.\n\nA PDF receipt is attached for your records.\n\nThank you."
-	if m.Subject != "Payment receipt" || m.Text != wantText {
+	wantText = "Hi Acme Pte Ltd,\n\n" +
+		"Thank you for your payment. We have received 1,234,568 IDR against your invoice on 07 Aug 2026.\n\n" +
+		"Receipt number: " + ReceiptReference(pay.PaymentID) + "\nPayment date: 07 Aug 2026\n" +
+		"Amount received: 1,234,568 IDR\nInvoice status: Paid in full\n\n"
+	if m.Subject != "Payment receipt" || !strings.HasPrefix(m.Text, wantText) {
 		t.Errorf("subject %q text %q", m.Subject, m.Text)
 	}
 }
@@ -268,7 +276,7 @@ func TestSendReceiptEmailShowsBalanceAsOfThatPayment(t *testing.T) {
 		t.Fatalf("status %d", code)
 	}
 	m := r.mail.Messages()[0]
-	if !strings.Contains(m.Text, "Remaining balance: 600.00 USD.") || strings.Contains(m.Text, "paid in full") {
+	if !strings.Contains(m.Text, "Remaining balance: 600.00 USD\n") || strings.Contains(m.Text, "Paid in full") {
 		t.Errorf("first payment's email body: %q", m.Text)
 	}
 }

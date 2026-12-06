@@ -167,9 +167,19 @@ func TestQuotationSendBodyAndLastSentAt(t *testing.T) {
 			}
 			m := msgs[0]
 			// Go change 3: FmtAmount, not the raw decimal.
-			wantBody := "Hi Acme Pte Ltd,\n\nPlease find attached our quotation Q20260001 for 5,000.00 SGD.\nValid until: 2026-12-31.\n\nThank you."
-			if m.Text != wantBody || m.Subject != "Quotation Q20260001" || m.To != "ap@acme.example" {
-				t.Errorf("message %q %q to %q", m.Text, m.Subject, m.To)
+			if m.Subject != "Quotation Q20260001" || m.To != "ap@acme.example" {
+				t.Errorf("message %q to %q", m.Subject, m.To)
+			}
+			for _, want := range []string{
+				"Hi Acme Pte Ltd,\n\nThank you for your interest. Please find attached our quotation Q20260001; a summary is below.\n\n",
+				"Quotation number: Q20260001\n", "Valid until: 31 Dec 2026\n", "Total: 5,000.00 SGD\n",
+			} {
+				if !strings.Contains(m.Text, want) {
+					t.Errorf("text lacks %q:\n%s", want, m.Text)
+				}
+			}
+			if !strings.Contains(m.HTML, "Quotation Q20260001</h1>") || !strings.Contains(m.HTML, "5,000.00 SGD") {
+				t.Errorf("html %q", m.HTML)
 			}
 			if len(m.Cc) != 1 || m.Cc[0] != "me@acme.example" {
 				t.Errorf("cc %q", m.Cc)
@@ -194,13 +204,13 @@ func TestQuotationSendCustomSubjectAndMessage(t *testing.T) {
 	apitest.Decode[quotations.QuotationOut](t, a.Do(t, http.MethodPost, sendPath(id),
 		map[string]any{"to_email": "ap@acme.example", "subject": "Hello", "message": "Custom"}), http.StatusOK)
 	m := a.Mail.Messages()[0]
-	if m.Subject != "Hello" || m.Text != "Custom" {
-		t.Errorf("%q %q", m.Subject, m.Text)
+	if m.Subject != "Hello" || m.Text != "Custom" || !strings.Contains(m.HTML, "Custom</p>") {
+		t.Errorf("%q %q %q", m.Subject, m.Text, m.HTML)
 	}
 	b := newDocApp(t, false)
 	id = insertQuotation(t, b, nil, "DRAFT", nil, nil)
 	apitest.Decode[quotations.QuotationOut](t, b.Do(t, http.MethodPost, sendPath(id), map[string]any{"to_email": "ap@acme.example", "subject": ""}), http.StatusOK)
-	if m := b.Mail.Messages()[0]; m.Subject != "Quotation" || !strings.Contains(m.Text, "our quotation  for") {
+	if m := b.Mail.Messages()[0]; m.Subject != "Quotation" || !strings.Contains(m.Text, "Please find attached our quotation;") || strings.Contains(m.Text, "Quotation number") {
 		t.Errorf("%q %q", m.Subject, m.Text)
 	}
 }

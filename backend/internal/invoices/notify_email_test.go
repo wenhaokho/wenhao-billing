@@ -47,13 +47,14 @@ func TestDigestTextListsDraftDetails(t *testing.T) {
 	for _, want := range []string{
 		"INV-2026-0042", "Acme Pte Ltd", "1,500.00 SGD", "cycle 2026-08-01",
 		"http://localhost:5173/invoices/00000000-0000-0000-0000-00000000abc1/edit",
-		"The recurring billing scan generated 1 draft invoice that need your review and approval:",
+		"The recurring billing scan generated 1 draft invoice that needs your review and approval:",
+		"Open the Awaiting Finalization queue:\nhttp://localhost:5173/queue\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
 	}
-	if !strings.HasPrefix(text, "Hi,\n\n") || !strings.HasSuffix(text, "approve and issue it.\n") {
+	if !strings.HasPrefix(text, "Hi,\n\n") || !strings.Contains(text, "approve and issue it.\n") {
 		t.Errorf("text frame wrong:\n%q", text)
 	}
 }
@@ -62,9 +63,14 @@ func TestDigestTextListsDraftDetails(t *testing.T) {
 func TestDigestHTMLLinksInvoiceNumber(t *testing.T) {
 	t.Parallel()
 	_, _, html := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173")
-	want := `<a href="http://localhost:5173/invoices/00000000-0000-0000-0000-00000000abc1/edit">INV-2026-0042</a>`
-	if !strings.Contains(html, want) {
-		t.Errorf("html lacks %q:\n%s", want, html)
+	for _, want := range []string{
+		`<a href="http://localhost:5173/invoices/00000000-0000-0000-0000-00000000abc1/edit"`,
+		`>INV-2026-0042 · Acme Pte Ltd · cycle 2026-08-01</a>`,
+		`<a href="http://localhost:5173/queue"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("html lacks %q:\n%s", want, html)
+		}
 	}
 	if !strings.Contains(html, "Awaiting Finalization") {
 		t.Errorf("html lacks the queue name:\n%s", html)

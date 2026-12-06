@@ -154,28 +154,9 @@ func (d documents) send(ctx context.Context, in *sendIn) (*quotationBody, error)
 	if err != nil {
 		return nil, err
 	}
-	number := ""
-	if q.QuotationNumber != nil {
-		number = *q.QuotationNumber
-	}
-	defSubject := "Quotation"
-	if number != "" {
-		defSubject = "Quotation " + number
-	}
-	greeting := "there"
-	if data.Customer != nil {
-		greeting = data.Customer.Name
-	}
-	// Go change 3: the amount is FmtAmount's (Python printed the raw decimal).
-	body := "Hi " + greeting + ",\n\n" +
-		"Please find attached our quotation " + number + " for " + pdf.FmtAmount(q.Amount, q.Currency) + ".\n"
-	if q.ValidUntil.Valid {
-		body += "Valid until: " + q.ValidUntil.Time.Format("2006-01-02") + ".\n"
-	}
-	body += "\nThank you."
-
+	subject, text, html := quotationEmail(data, orDefault(in.Body.Subject, ""), orDefault(in.Body.Message, ""))
 	msg := email.Message{
-		To: to, Cc: cc, Subject: orDefault(in.Body.Subject, defSubject), Text: orDefault(in.Body.Message, body),
+		To: to, Cc: cc, Subject: subject, Text: text, HTML: html,
 		Attachments: []email.Attachment{{
 			Filename: pdfFilename(q.QuotationNumber, in.QuotationID), ContentType: "application/pdf", Content: pdfBytes,
 		}},

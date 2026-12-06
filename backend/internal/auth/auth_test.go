@@ -448,17 +448,23 @@ func TestForgotPasswordStoresHashNotToken(t *testing.T) {
 	}
 	link := "http://app.test/reset-password?token=" + token
 	m := a.mail.messages()[0]
-	wantText := "Hi,\n\n" +
-		"A password reset was requested for your wenhao-billing account.\n" +
-		"Open the link below within the next hour to choose a new password:\n\n" +
-		link + "\n\n" +
-		"If you didn't request this, you can ignore this email — your current password will stay active.\n"
-	wantHTML := "<p>Hi,</p>" +
-		"<p>A password reset was requested for your wenhao-billing account.</p>" +
-		`<p><a href="` + link + `">Reset your password</a> (link expires in 1 hour).</p>` +
-		"<p>If you didn't request this, you can ignore this email.</p>"
-	if m.To != adminEmail || m.Subject != "Reset your wenhao-billing password" || m.Text != wantText || m.HTML != wantHTML {
-		t.Errorf("email %+v", m)
+	if m.To != adminEmail || m.Subject != "Reset your wenhao-billing password" {
+		t.Errorf("email to %q subject %q", m.To, m.Subject)
+	}
+	for _, want := range []string{
+		"Hi,\n\nWe received a request to reset the password for your wenhao-billing account (" + adminEmail + ").",
+		"Choose a new password:\n" + link + "\n",
+		"The link expires in 1 hour and works once.",
+		"If you didn't ask for this, you can ignore this email: your current password stays active.",
+	} {
+		if !strings.Contains(m.Text, want) {
+			t.Errorf("text lacks %q:\n%s", want, m.Text)
+		}
+	}
+	for _, want := range []string{`<!DOCTYPE html>`, `<a href="` + link + `"`, ">Choose a new password</a>", "The link expires in 1 hour"} {
+		if !strings.Contains(m.HTML, want) {
+			t.Errorf("html lacks %q:\n%s", want, m.HTML)
+		}
 	}
 
 	var stored string

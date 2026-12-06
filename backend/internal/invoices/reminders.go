@@ -14,6 +14,7 @@ import (
 
 	"github.com/wenhaokho/wenhao-billing/backend/internal/email"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/invoices/invoicesdb"
+	"github.com/wenhaokho/wenhao-billing/backend/internal/pdf"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/platform"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/withholding"
 )
@@ -21,8 +22,8 @@ import (
 // Payment reminders (UI revamp part 2, "Send reminder"). The REST route and
 // the MCP tool send_payment_reminder share these functions, so the refusal
 // rules, the email and the 24 h repeat guard live in one place. The refusal
-// sentences and the email text are the MCP tool's (tools_gated.go before
-// this change).
+// sentences are the MCP tool's (tools_gated.go before this change); the
+// email is ReminderEmail.
 
 // Reminder channels.
 const (
@@ -71,7 +72,8 @@ type ReminderDraft struct {
 	Amount    decimal.Decimal
 }
 
-// AmountText is the amount as the email and the MCP preview print it.
+// AmountText is the amount as the MCP preview prints it (the email uses
+// pdf.FmtAmount, see ReminderEmail).
 func (d ReminderDraft) AmountText() string { return platform.PyDecimalStr(d.Amount) }
 
 // RecentReminderError is the repeat guard's refusal: a reminder went to the
@@ -188,15 +190,12 @@ func CheckReminderGuard(ctx context.Context, tx pgx.Tx, d ReminderDraft, now tim
 func SendReminder(ctx context.Context, tx pgx.Tx, mail email.Sender, d ReminderDraft, in ReminderIn, now time.Time) (Reminder, error) {
 	inv := d.Invoice
 	id := inv.InvoiceID
-	cash := d.AmountText()
-	subject, ref := "Payment reminder", id.String()
-	if inv.InvoiceNumber != nil && *inv.InvoiceNumber != "" {
-		subject, ref = "Payment reminder: invoice "+*inv.InvoiceNumber, *inv.InvoiceNumber
+	data, err := pdf.LoadInvoice(ctx, tx, id)
+	if err != nil {
+		return Reminder{}, err
 	}
-	msg := email.Message{
-		To: d.Recipient, Subject: subject,
-		Text: "This is a reminder that invoice " + ref + " has an outstanding balance of " + cash + " " + inv.Currency + ".",
-	}
+	subject, text, html := ReminderEmail(data, d.Amount, now)
+	msg := email.Message{To: d.Recipient, Subject: subject, Text: text, HTML: html}
 	msg.IdempotencyKey = email.IdempotencyKey(id.String(), msg, now)
 	if err := mail.Send(ctx, msg); err != nil {
 		observe.LoggerFrom(ctx).ErrorContext(ctx, "invoices: payment reminder send failed", "invoice_id", id, "channel", in.Channel, "err", err)
