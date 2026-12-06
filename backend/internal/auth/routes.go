@@ -17,6 +17,7 @@ import (
 
 	"github.com/wenhaokho/wenhao-billing/backend/internal/auth/authdb"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/email"
+	"github.com/wenhaokho/wenhao-billing/backend/internal/pdf"
 	"github.com/wenhaokho/wenhao-billing/backend/internal/platform"
 )
 
@@ -262,30 +263,39 @@ func (r routes) forgotPassword(ctx context.Context, in *forgotPasswordIn) (*forg
 		return nil, err
 	}
 	link := strings.TrimRight(r.cfg.AppBaseURL, "/") + "/reset-password?token=" + token
+	// The header is the business's name; without one the email still goes.
+	brand, err := pdf.LoadBrand(ctx, r.pool)
+	if err != nil {
+		observe.LoggerFrom(ctx).Error("password reset email: business name unavailable", "err", err)
+	}
 	// A failed send is not the caller's business: the token stays valid.
-	if err := r.mail.Send(ctx, resetEmail(u.Email, link)); err != nil {
+	if err := r.mail.Send(ctx, resetEmail(u.Email, link, brand)); err != nil {
 		observe.LoggerFrom(ctx).Error("password reset email failed", "err", err)
 	}
 	return generic, nil
 }
 
-// resetEmail is Python's send_password_reset_email message.
-func resetEmail(to, link string) email.Message {
-	return email.Message{
-		To:      to,
-		Subject: "Reset your wenhao-billing password",
-		Text: "Hi,\n\n" +
-			"A password reset was requested for your wenhao-billing account.\n" +
-			"Open the link below within the next hour to choose a new password:\n\n" +
-			link + "\n\n" +
-			"If you didn't request this, you can ignore this email — your current " +
-			"password will stay active.\n",
-		HTML: "<p>Hi,</p>" +
-			"<p>A password reset was requested for your wenhao-billing account.</p>" +
-			`<p><a href="` + link + `">Reset your password</a> ` +
-			"(link expires in 1 hour).</p>" +
-			"<p>If you didn't request this, you can ignore this email.</p>",
-	}
+// resetEmail is the password reset message: the link is valid for resetTTL.
+// brand heads it (the business's name; "" is email.AppName).
+func resetEmail(to, link, brand string) email.Message {
+	text, html := email.Compose(email.Content{
+		Brand:     brand,
+		Preheader: "Use this link within 1 hour to choose a new password.",
+		Heading:   "Reset your password",
+		Greeting:  "Hi,",
+		Intro: []string{
+			"We received a request to reset the password for your " + email.AppName + " account (" + to + "). " +
+				"Use the button below to choose a new one.",
+		},
+		Action: &email.Action{Label: "Choose a new password", URL: link},
+		Outro: []string{
+			"The link expires in 1 hour and works once. Resetting your password signs you out on every device.",
+			"If you didn't ask for this, you can ignore this email: your current password stays active.",
+		},
+		SignOff: []string{"The " + email.AppName + " team"},
+		Footer:  "You're receiving this because a password reset was requested for " + to + ".",
+	})
+	return email.Message{To: to, Subject: "Reset your " + email.AppName + " password", Text: text, HTML: html}
 }
 
 type resetPasswordIn struct{ Body ResetPasswordRequest }

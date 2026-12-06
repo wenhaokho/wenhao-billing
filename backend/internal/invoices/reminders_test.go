@@ -232,7 +232,8 @@ func TestReminderAmountExpectedCash(t *testing.T) {
 	}
 	msgs := a.Mail.Messages()
 	if len(msgs) != 1 || msgs[0].To != "ap@acme.example" || msgs[0].Subject != "Payment reminder: invoice INV-W" ||
-		msgs[0].Text != "This is a reminder that invoice INV-W has an outstanding balance of 98.0000 USD." || msgs[0].IdempotencyKey == "" {
+		!strings.Contains(msgs[0].Text, "invoice INV-W") || !strings.Contains(msgs[0].Text, "Outstanding balance: 98.00 USD\n") ||
+		!strings.Contains(msgs[0].HTML, "98.00 USD") || msgs[0].IdempotencyKey == "" {
 		t.Fatalf("messages %+v", msgs)
 	}
 }

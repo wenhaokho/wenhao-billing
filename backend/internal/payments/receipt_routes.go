@@ -114,22 +114,9 @@ func (r routes) sendReceipt(ctx context.Context, in *sendReceiptIn) (*sentToBody
 		return nil, err
 	}
 
-	subject, invRef := "Payment receipt", "your invoice"
-	if number != "" {
-		subject, invRef = "Payment receipt for invoice "+number, "invoice "+number
-	}
-	greeting := "there"
-	if inv.CustomerName != nil {
-		greeting = *inv.CustomerName
-	}
-	text := "Hi " + greeting + ",\n\n" +
-		"We have received your payment of " + FormatAmount(pay.Amount, pay.Currency) + " against " + invRef +
-		" on " + pay.PaymentDate.Time.Format("2006-01-02") + ".\n" +
-		BalanceNote(balance, inv.Currency) + "\n\n" +
-		"A PDF receipt is attached for your records.\n\n" +
-		"Thank you."
+	subject, text, html := receiptEmail(loaded, inv.CustomerName, number, ref)
 	msg := email.Message{
-		To: to, Subject: subject, Text: text,
+		To: to, Subject: subject, Text: text, HTML: html,
 		Attachments: []email.Attachment{{Filename: "receipt-" + ref + ".pdf", ContentType: "application/pdf", Content: receiptPDF}},
 	}
 	if cc != nil {

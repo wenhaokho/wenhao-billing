@@ -29,11 +29,11 @@ func acme() DraftSummary {
 // test_subject_counts_drafts
 func TestDigestSubjectCountsDrafts(t *testing.T) {
 	t.Parallel()
-	subject, _, _ := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173")
+	subject, _, _ := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173", "")
 	if subject != "1 draft invoice awaiting your approval" {
 		t.Errorf("subject = %q", subject)
 	}
-	subject, _, _ = BuildDraftsDigest([]DraftSummary{acme(), acme()}, "http://localhost:5173")
+	subject, _, _ = BuildDraftsDigest([]DraftSummary{acme(), acme()}, "http://localhost:5173", "")
 	if subject != "2 draft invoices awaiting your approval" {
 		t.Errorf("subject = %q", subject)
 	}
@@ -43,17 +43,18 @@ func TestDigestSubjectCountsDrafts(t *testing.T) {
 // "1,500.00 SGD" (Go change 3), not Python's "SGD 1,500.00".
 func TestDigestTextListsDraftDetails(t *testing.T) {
 	t.Parallel()
-	_, text, _ := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173/")
+	_, text, _ := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173/", "")
 	for _, want := range []string{
 		"INV-2026-0042", "Acme Pte Ltd", "1,500.00 SGD", "cycle 2026-08-01",
 		"http://localhost:5173/invoices/00000000-0000-0000-0000-00000000abc1/edit",
-		"The recurring billing scan generated 1 draft invoice that need your review and approval:",
+		"The recurring billing scan generated 1 draft invoice that needs your review and approval:",
+		"Open the Awaiting Finalization queue:\nhttp://localhost:5173/queue\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
 	}
-	if !strings.HasPrefix(text, "Hi,\n\n") || !strings.HasSuffix(text, "approve and issue it.\n") {
+	if !strings.HasPrefix(text, "Hi,\n\n") || !strings.Contains(text, "approve and issue it.\n") {
 		t.Errorf("text frame wrong:\n%q", text)
 	}
 }
@@ -61,10 +62,15 @@ func TestDigestTextListsDraftDetails(t *testing.T) {
 // test_html_body_links_invoice_number
 func TestDigestHTMLLinksInvoiceNumber(t *testing.T) {
 	t.Parallel()
-	_, _, html := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173")
-	want := `<a href="http://localhost:5173/invoices/00000000-0000-0000-0000-00000000abc1/edit">INV-2026-0042</a>`
-	if !strings.Contains(html, want) {
-		t.Errorf("html lacks %q:\n%s", want, html)
+	_, _, html := BuildDraftsDigest([]DraftSummary{acme()}, "http://localhost:5173", "")
+	for _, want := range []string{
+		`<a href="http://localhost:5173/invoices/00000000-0000-0000-0000-00000000abc1/edit"`,
+		`>INV-2026-0042 · Acme Pte Ltd · cycle 2026-08-01</a>`,
+		`<a href="http://localhost:5173/queue"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("html lacks %q:\n%s", want, html)
+		}
 	}
 	if !strings.Contains(html, "Awaiting Finalization") {
 		t.Errorf("html lacks the queue name:\n%s", html)
@@ -79,7 +85,7 @@ func TestDigestEscapesHtml(t *testing.T) {
 	evil := `<script>alert("x")</script> & Co`
 	d.CustomerName, d.InvoiceNumber, d.Currency = &evil, `INV<1>`, "IDR"
 	d.Amount = decimal.RequireFromString("1500000")
-	_, text, html := BuildDraftsDigest([]DraftSummary{d}, "http://localhost:5173")
+	_, text, html := BuildDraftsDigest([]DraftSummary{d}, "http://localhost:5173", "")
 	if strings.Contains(html, "<script>") || strings.Contains(html, "INV<1>") {
 		t.Errorf("html not escaped:\n%s", html)
 	}
@@ -98,7 +104,7 @@ func TestDigestUnknownCustomer(t *testing.T) {
 	t.Parallel()
 	d := acme()
 	d.CustomerName = nil
-	_, text, _ := BuildDraftsDigest([]DraftSummary{d}, "http://x.test")
+	_, text, _ := BuildDraftsDigest([]DraftSummary{d}, "http://x.test", "")
 	if !strings.Contains(text, "(unknown customer)") {
 		t.Errorf("text = %s", text)
 	}
@@ -133,7 +139,11 @@ func TestEmailNotifierSendsToEveryUserAndSkipsFailures(t *testing.T) {
 	}
 	s := &failingSender{fail: map[string]bool{"staff@example.com": true}}
 	var logs bytes.Buffer
-	n := EmailNotifier{Q: invoicesdb.New(a.Pool), Sender: s, AppBaseURL: "http://app.test", Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	n := EmailNotifier{Q: invoicesdb.New(a.Pool), DB: a.Pool, Sender: s, AppBaseURL: "http://app.test", Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	if _, err := a.Pool.Exec(t.Context(), `INSERT INTO business_profile (id, name) VALUES (1, 'Wenhao Development')
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`); err != nil {
+		t.Fatal(err)
+	}
 
 	n.NotifyNewDrafts(t.Context(), nil)
 	if len(s.sent) != 0 {
@@ -143,7 +153,7 @@ func TestEmailNotifierSendsToEveryUserAndSkipsFailures(t *testing.T) {
 	got := map[string]bool{}
 	for _, m := range s.sent {
 		got[m.To] = true
-		if m.Subject != "1 draft invoice awaiting your approval" || m.HTML == "" {
+		if m.Subject != "1 draft invoice awaiting your approval" || !strings.Contains(m.HTML, ">Wenhao Development</td>") {
 			t.Errorf("mail to %s = %+v", m.To, m)
 		}
 	}
