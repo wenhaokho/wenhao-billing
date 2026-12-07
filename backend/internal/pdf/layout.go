@@ -720,13 +720,29 @@ func headerBand(d Document, logo []byte) *row {
 	title.Align = alignRight
 	number := style(fontDisplay, false, 22, colWhite)
 	number.Align, number.Top = alignRight, 1
-	right := seq{
-		gap(bandTop),
-		newStack(0, 0, block{lines: []string{d.DocTitle}, prop: title}, block{lines: []string{d.Ref}, prop: number}),
-		&datesChip{dates: headerDates(d), chip: statusChip(d), top: 1.5},
-		gap(bandBottom),
+	titles := newStack(0, 0, block{lines: []string{d.DocTitle}, prop: title}, block{lines: []string{d.Ref}, prop: number})
+	dates := &datesChip{dates: headerDates(d), chip: statusChip(d), top: 1.5}
+	right := seq{gap(bandTop), titles, dates, gap(bandBottom)}
+	cell := area{Width: contentW - headLeftW, Height: pageH}
+	datesY, _, _, _ := dates.place(&cell)
+	datesMid := titles.height(&cell) + datesY + fontHeight(dates.datesProp())/2
+	b := &brand{logo: logo, wordmark: bytes.Equal(logo, defaultLogo), location: d.Location, locGap: locationGap}
+	// The location line sits level with the date line. The wordmark's letters
+	// fill its image, so it runs from the top of the title's capitals down to
+	// the number's baseline, and the gap under it takes up the rest; any other
+	// logo moves down until the middles line up.
+	shift := 0.0
+	if b.wordmark {
+		titleH := newStack(0, 0, block{lines: []string{d.DocTitle}, prop: title}).height(&cell)
+		shift = title.Top + fontHeight(title) - capHeight(title)
+		b.wordmarkH = titleH + number.Top + fontHeight(number) - shift
+		if mid, ok := b.locationMiddle(); ok {
+			b.locGap = max(b.locGap+datesMid-shift-mid, 1)
+		}
+	} else if mid, ok := b.locationMiddle(); ok {
+		shift = max(datesMid-mid, 0)
 	}
-	left := seq{gap(bandTop), &brand{logo: logo, wordmark: bytes.Equal(logo, defaultLogo), location: d.Location}, gap(bandBottom)}
+	left := seq{gap(bandTop + shift), b, gap(bandBottom)}
 	return band(&cellStyle{bg: cRed},
 		col(headLeftW).add(left),
 		col(contentW-headLeftW).add(right),
@@ -761,12 +777,14 @@ func headerDates(d Document) string {
 
 // brand is the logo and, under it, the gold location line, both flush left.
 // wordmark marks the bundled wordmark, which is white: it prints straight on
-// the red band, logoMaxW wide, with no box. The business name is not repeated
+// the red band, wordmarkH tall, with no box. The business name is not repeated
 // here: it prints in the From column.
 type brand struct {
-	logo     []byte
-	wordmark bool
-	location string
+	logo      []byte
+	wordmark  bool
+	wordmarkH float64
+	location  string
+	locGap    float64 // between the logo and the location line
 }
 
 // box is the logo box's width and whether the logo is a JPEG (else a PNG);
@@ -777,43 +795,52 @@ func (b *brand) box() (w float64, jpeg, ok bool) {
 		return 0, false, false
 	}
 	if b.wordmark {
-		return logoMaxW, false, true
+		return b.wordmarkH * float64(cfg.Width) / float64(cfg.Height), false, true
 	}
 	inner := logoBoxH - 2*logoInset
 	w = min(max(inner*float64(cfg.Width)/float64(cfg.Height), inner), logoMaxW-2*logoInset) + 2*logoInset
 	return w, logoIsJPEG(b.logo), true
 }
 
-// logoHeight is the height the logo takes: the wordmark's own height at
-// logoMaxW wide, logoBoxH for a boxed logo, 0 when the logo cannot be read.
+// logoHeight is the height the logo takes: wordmarkH for the wordmark,
+// logoBoxH for a boxed logo, 0 when the logo cannot be read.
 func (b *brand) logoHeight() float64 {
-	w, _, ok := b.box()
-	if !ok {
+	if _, _, ok := b.box(); !ok {
 		return 0
 	}
 	if b.wordmark {
-		cfg, _, _ := image.DecodeConfig(bytes.NewReader(b.logo))
-		return w * float64(cfg.Height) / float64(cfg.Width)
+		return b.wordmarkH
 	}
 	return logoBoxH
 }
 
-// locationGap is the space between the logo and the location line.
+// locationGap is the least space between the logo and the location line.
 const locationGap = 2.0
+
+func locationProp() textProp { return style(fontBody, true, 7.5, cGold) }
 
 func (b *brand) text() *stack {
 	if b.location == "" {
 		return newStack(0, 0)
 	}
-	loc := style(fontBody, true, 7.5, cGold)
-	return newStack(0, 0, block{lines: []string{upper(b.location)}, prop: loc})
+	return newStack(0, 0, block{lines: []string{upper(b.location)}, prop: locationProp()})
+}
+
+// locationMiddle is the middle of the location line's first line, from the
+// brand's top; ok is false when there is no location line.
+func (b *brand) locationMiddle() (float64, bool) {
+	if b.location == "" {
+		return 0, false
+	}
+	sub := b.textCell(&area{})
+	return sub.Y + fontHeight(locationProp())/2, true
 }
 
 // textCell is the cell under the logo the location line prints in.
 func (b *brand) textCell(cell *area) area {
 	sub := *cell
 	if h := b.logoHeight(); h > 0 {
-		sub.Y += h + locationGap
+		sub.Y += h + b.locGap
 	}
 	return sub
 }
