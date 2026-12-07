@@ -77,7 +77,9 @@ const toneFill = (fg: string, on = "var(--wb-on-tone)") => ({
   focusRing: { color: fg, shadow: "none" },
 });
 const toneButtons = {
-  success: toneFill("var(--wb-green-fg)"),
+  // Gold fill; white on #d8bf84 is ~1.8:1, so the label is brand burgundy
+  // (#501921, ~8:1). Gold is the same in both modes, so the text is too.
+  success: toneFill("var(--wb-gold)", "#501921"),
   warn: toneFill("var(--wb-amber-fg)"),
   // Ruling R10: a destructive action must never read as the routine (filled
   // red) primary, so danger is outlined: no fill, a 1px red line and red text,
