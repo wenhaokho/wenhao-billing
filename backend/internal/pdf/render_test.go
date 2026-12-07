@@ -754,7 +754,26 @@ func TestTitlesPrintAsTyped(t *testing.T) {
 	r.hasNot(t, "QUOTATION")
 }
 
-func TestLocationLinePrintsUnderBusinessName(t *testing.T) {
+// The header's left side is the logo and, under it, the location line: the
+// business name prints in the From column only, not beside the logo. The
+// header band draws first, so the page text opens with the location line.
+func TestHeaderPrintsLocationUnderLogoWithoutName(t *testing.T) {
+	t.Parallel()
+	in := fullInvoice()
+	in.Business.Address = sp("Jl. Raya 1\nBatam · Indonesia\n")
+	page := renderPDF(t, RenderInvoice, InvoiceDocument(in)).pages[0]
+	if !strings.HasPrefix(strings.TrimSpace(page), "BATAM · INDONESIA") {
+		t.Errorf("page 1 does not open with the location line:\n%.200s", page)
+	}
+
+	b := &brand{logo: DefaultLogo(), wordmark: true, location: "Batam"}
+	cell := area{Width: headLeftW}
+	if got, logo := b.height(&cell), b.logoHeight(); got <= logo {
+		t.Errorf("brand height %.2f mm, want the location line under the %.2f mm logo", got, logo)
+	}
+}
+
+func TestLocationLinePrintsInHeader(t *testing.T) {
 	t.Parallel()
 	in := fullInvoice()
 	in.Business.Address = sp("Jl. Raya 1\nBatam · Indonesia\n")

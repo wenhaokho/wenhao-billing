@@ -6,7 +6,6 @@ import (
 	"image"
 	_ "image/jpeg" // logo sizes
 	_ "image/png"  // logo sizes
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -713,8 +712,8 @@ const (
 	headLeftW  = 84
 )
 
-// headerBand is page 1's top: full-bleed red; on the left a white box
-// holding the logo, the business name and the gold location line; on the
+// headerBand is page 1's top: full-bleed red; on the left the logo and the
+// gold location line under it; on the
 // right the document title, its number, the dates and the status chip.
 func headerBand(d Document, logo []byte) *row {
 	title := style(fontBody, true, 7.5, cGold)
@@ -727,7 +726,7 @@ func headerBand(d Document, logo []byte) *row {
 		&datesChip{dates: headerDates(d), chip: statusChip(d), top: 1.5},
 		gap(bandBottom),
 	}
-	left := seq{gap(bandTop), &brand{logo: logo, wordmark: bytes.Equal(logo, defaultLogo), name: d.FootName, location: d.Location}, gap(bandBottom)}
+	left := seq{gap(bandTop), &brand{logo: logo, wordmark: bytes.Equal(logo, defaultLogo), location: d.Location}, gap(bandBottom)}
 	return band(&cellStyle{bg: cRed},
 		col(headLeftW).add(left),
 		col(contentW-headLeftW).add(right),
@@ -760,13 +759,14 @@ func headerDates(d Document) string {
 	return strings.Join(parts, " · ")
 }
 
-// brand is the logo box, and beside it the business name over the location
-// line, centred on the box. wordmark marks the bundled wordmark, which is
-// white: it prints straight on the red band, logoMaxW wide, with no box.
+// brand is the logo and, under it, the gold location line, both flush left.
+// wordmark marks the bundled wordmark, which is white: it prints straight on
+// the red band, logoMaxW wide, with no box. The business name is not repeated
+// here: it prints in the From column.
 type brand struct {
-	logo           []byte
-	wordmark       bool
-	name, location string
+	logo     []byte
+	wordmark bool
+	location string
 }
 
 // box is the logo box's width and whether the logo is a JPEG (else a PNG);
@@ -784,73 +784,55 @@ func (b *brand) box() (w float64, jpeg, ok bool) {
 	return w, logoIsJPEG(b.logo), true
 }
 
-// The business name prints at nameMaxSize, smaller when a word would not fit
-// its column (a wide logo leaves it about 33 mm), down to nameMinSize; only a
-// word too wide even then breaks between characters.
-const (
-	nameMaxSize  = 15.0
-	nameMinSize  = 10.0
-	nameSizeStep = 0.5
-)
-
-// nameSize is the largest size, nameMaxSize down to nameMinSize, at which
-// every word of the name fits width.
-func (b *brand) nameSize(width float64) float64 {
-	words := strings.Fields(b.name)
-	for size := nameMaxSize; size > nameMinSize; size -= nameSizeStep {
-		t := style(fontDisplay, true, size, colWhite)
-		if !slices.ContainsFunc(words, func(w string) bool { return textWidth(t, w) > width }) {
-			return size
-		}
-	}
-	return nameMinSize
-}
-
-func (b *brand) text(width float64) *stack {
-	name := style(fontDisplay, true, b.nameSize(width), colWhite)
-	var blocks []block
-	if b.name != "" {
-		blocks = append(blocks, block{lines: []string{b.name}, prop: name})
-	}
-	if b.location != "" {
-		loc := style(fontBody, true, 7.5, cGold)
-		loc.Top = 0.3
-		blocks = append(blocks, block{lines: []string{upper(b.location)}, prop: loc})
-	}
-	return newStack(0, 0, blocks...)
-}
-
-func (b *brand) textCell(cell *area) area {
+// logoHeight is the height the logo takes: the wordmark's own height at
+// logoMaxW wide, logoBoxH for a boxed logo, 0 when the logo cannot be read.
+func (b *brand) logoHeight() float64 {
 	w, _, ok := b.box()
+	if !ok {
+		return 0
+	}
+	if b.wordmark {
+		cfg, _, _ := image.DecodeConfig(bytes.NewReader(b.logo))
+		return w * float64(cfg.Height) / float64(cfg.Width)
+	}
+	return logoBoxH
+}
+
+// locationGap is the space between the logo and the location line.
+const locationGap = 2.0
+
+func (b *brand) text() *stack {
+	if b.location == "" {
+		return newStack(0, 0)
+	}
+	loc := style(fontBody, true, 7.5, cGold)
+	return newStack(0, 0, block{lines: []string{upper(b.location)}, prop: loc})
+}
+
+// textCell is the cell under the logo the location line prints in.
+func (b *brand) textCell(cell *area) area {
 	sub := *cell
-	if ok {
-		sub.X += w + 5
-		sub.Width -= w + 5
+	if h := b.logoHeight(); h > 0 {
+		sub.Y += h + locationGap
 	}
 	return sub
 }
 
 func (b *brand) height(cell *area) float64 {
 	sub := b.textCell(cell)
-	return max(b.text(sub.Width).height(&sub), logoBoxH)
+	return sub.Y - cell.Y + b.text().height(&sub)
 }
 
 func (b *brand) render(p *canvas, cell *area) {
 	if w, jpeg, ok := b.box(); ok && b.wordmark {
-		cfg, _, _ := image.DecodeConfig(bytes.NewReader(b.logo))
-		h := w * float64(cfg.Height) / float64(cfg.Width)
-		p.image(b.logo, jpeg, &area{X: cell.X, Y: cell.Y + (logoBoxH-h)/2, Width: w, Height: h})
+		p.image(b.logo, jpeg, &area{X: cell.X, Y: cell.Y, Width: w, Height: b.logoHeight()})
 	} else if ok {
 		p.fillRect(cell.X, cell.Y, w, logoBoxH, colWhite)
 		in := area{X: cell.X + logoInset, Y: cell.Y + logoInset, Width: w - 2*logoInset, Height: logoBoxH - 2*logoInset}
 		p.image(b.logo, jpeg, &in)
 	}
 	sub := b.textCell(cell)
-	t := b.text(sub.Width)
-	if h := t.height(&sub); h < logoBoxH {
-		sub.Y += (logoBoxH - h) / 2
-	}
-	t.render(p, &sub)
+	b.text().render(p, &sub)
 }
 
 // chip is an outlined status chip: its label in capitals, in the colours of
