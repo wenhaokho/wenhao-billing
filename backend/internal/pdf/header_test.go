@@ -38,17 +38,21 @@ func TestHeaderWideLogoTakesWidestBox(t *testing.T) {
 }
 
 // The default logo is the emails' wordmark. It sits on the red band at the
-// widest logo size.
+// height it is given, its width kept in proportion.
 func TestHeaderWordmarkIsTheEmailLogo(t *testing.T) {
 	t.Parallel()
 	if !bytes.Equal(DefaultLogo(), email.Logo()) {
 		t.Fatal("DefaultLogo is not the email wordmark")
 	}
-	w, _, ok := (&brand{logo: DefaultLogo(), wordmark: true}).box()
+	b := &brand{logo: DefaultLogo(), wordmark: true, wordmarkH: 14}
+	w, _, ok := b.box()
 	if !ok {
 		t.Fatal("wordmark does not decode")
 	}
-	eq(t, "wordmark width", w, float64(logoMaxW))
+	eq(t, "wordmark height", b.logoHeight(), 14.0)
+	if w <= 14 || w > headLeftW {
+		t.Errorf("wordmark width %.1f mm, want wider than tall and inside the %d mm column", w, headLeftW)
+	}
 }
 
 // The chip's and the pill's capitals sit in the middle of their box: as much

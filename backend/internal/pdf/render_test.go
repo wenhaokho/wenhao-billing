@@ -766,7 +766,7 @@ func TestHeaderPrintsLocationUnderLogoWithoutName(t *testing.T) {
 		t.Errorf("page 1 does not open with the location line:\n%.200s", page)
 	}
 
-	b := &brand{logo: DefaultLogo(), wordmark: true, location: "Batam"}
+	b := &brand{logo: DefaultLogo(), wordmark: true, wordmarkH: 14, location: "Batam", locGap: locationGap}
 	cell := area{Width: headLeftW}
 	if got, logo := b.height(&cell), b.logoHeight(); got <= logo {
 		t.Errorf("brand height %.2f mm, want the location line under the %.2f mm logo", got, logo)
