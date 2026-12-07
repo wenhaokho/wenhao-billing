@@ -727,7 +727,7 @@ func headerBand(d Document, logo []byte) *row {
 		&datesChip{dates: headerDates(d), chip: statusChip(d), top: 1.5},
 		gap(bandBottom),
 	}
-	left := seq{gap(bandTop), &brand{logo: logo, name: d.FootName, location: d.Location}, gap(bandBottom)}
+	left := seq{gap(bandTop), &brand{logo: logo, wordmark: bytes.Equal(logo, defaultLogo), name: d.FootName, location: d.Location}, gap(bandBottom)}
 	return band(&cellStyle{bg: cRed},
 		col(headLeftW).add(left),
 		col(contentW-headLeftW).add(right),
@@ -761,9 +761,11 @@ func headerDates(d Document) string {
 }
 
 // brand is the logo box, and beside it the business name over the location
-// line, centred on the box.
+// line, centred on the box. wordmark marks the bundled wordmark, which is
+// white: it prints straight on the red band, logoMaxW wide, with no box.
 type brand struct {
 	logo           []byte
+	wordmark       bool
 	name, location string
 }
 
@@ -773,6 +775,9 @@ func (b *brand) box() (w float64, jpeg, ok bool) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b.logo))
 	if err != nil || cfg.Width == 0 || cfg.Height == 0 {
 		return 0, false, false
+	}
+	if b.wordmark {
+		return logoMaxW, false, true
 	}
 	inner := logoBoxH - 2*logoInset
 	w = min(max(inner*float64(cfg.Width)/float64(cfg.Height), inner), logoMaxW-2*logoInset) + 2*logoInset
@@ -831,7 +836,11 @@ func (b *brand) height(cell *area) float64 {
 }
 
 func (b *brand) render(p *canvas, cell *area) {
-	if w, jpeg, ok := b.box(); ok {
+	if w, jpeg, ok := b.box(); ok && b.wordmark {
+		cfg, _, _ := image.DecodeConfig(bytes.NewReader(b.logo))
+		h := w * float64(cfg.Height) / float64(cfg.Width)
+		p.image(b.logo, jpeg, &area{X: cell.X, Y: cell.Y + (logoBoxH-h)/2, Width: w, Height: h})
+	} else if ok {
 		p.fillRect(cell.X, cell.Y, w, logoBoxH, colWhite)
 		in := area{X: cell.X + logoInset, Y: cell.Y + logoInset, Width: w - 2*logoInset, Height: logoBoxH - 2*logoInset}
 		p.image(b.logo, jpeg, &in)

@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	_ "embed" // the default logo
 	"fmt"
 	"time"
 
 	"github.com/go-pdf/fpdf"
+
+	"github.com/wenhaokho/wenhao-billing/backend/internal/email"
 )
 
 // reproEpoch is the creation date of a Document without one, and every PDF's
@@ -27,8 +28,9 @@ const (
 //go:embed fonts/*.ttf
 var fontFS embed.FS
 
-//go:embed default-logo.png
-var defaultLogo []byte
+// defaultLogo is the "wenhao" wordmark the emails head with: white with a
+// gold dot, so the header prints it straight on the red band.
+var defaultLogo = email.Logo()
 
 var fontFiles = []struct {
 	family string
@@ -57,8 +59,8 @@ func addFonts(f *fpdf.Fpdf) error {
 	return f.Error()
 }
 
-// DefaultLogo is a copy of the bundled logo (a PNG), printed when the
-// business has none or it cannot be used.
+// DefaultLogo is a copy of the bundled logo (the wordmark, a PNG), printed
+// when the business has none or it cannot be used.
 func DefaultLogo() []byte { return bytes.Clone(defaultLogo) }
 
 // RenderInvoice renders an invoice's Document (InvoiceDocument) as an A4 PDF.

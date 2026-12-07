@@ -69,8 +69,11 @@ var layout = template.Must(template.New("email").Funcs(template.FuncMap{
 // LogoAttachment is the inline wordmark every email's header shows; send
 // it with the message (Build does).
 func LogoAttachment() Attachment {
-	return Attachment{Filename: "logo.png", ContentType: "image/png", Content: bytes.Clone(logoPNG), ContentID: LogoCID}
+	return Attachment{Filename: "logo.png", ContentType: "image/png", Content: Logo(), ContentID: LogoCID}
 }
+
+// Logo is a copy of the wordmark PNG; the PDFs print it too.
+func Logo() []byte { return bytes.Clone(logoPNG) }
 
 // Compose renders c as a plain-text body and an HTML body.
 func Compose(c Content) (text, html string) {
