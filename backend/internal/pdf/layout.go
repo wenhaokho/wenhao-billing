@@ -728,14 +728,18 @@ func headerBand(d Document, logo []byte) *row {
 	datesMid := titles.height(&cell) + datesY + fontHeight(dates.datesProp())/2
 	b := &brand{logo: logo, wordmark: bytes.Equal(logo, defaultLogo), location: d.Location, locGap: locationGap}
 	// The location line sits level with the date line. The wordmark's letters
-	// fill its image, so it runs from the top of the title's capitals down to
-	// the number's baseline, and the gap under it takes up the rest; any other
-	// logo moves down until the middles line up.
+	// fill its image; it is sized from the span between the top of the title's
+	// capitals and the number's baseline, and the gap under it takes up the
+	// rest. Any other logo moves down until the middles line up.
 	shift := 0.0
 	if b.wordmark {
 		titleH := newStack(0, 0, block{lines: []string{d.DocTitle}, prop: title}).height(&cell)
 		shift = title.Top + fontHeight(title) - capHeight(title)
 		b.wordmarkH = titleH + number.Top + fontHeight(number) - shift
+		// Lowered by wordmarkDrop of that span, then shrunk to wordmarkScale
+		// of it with its bottom kept where it was.
+		shift += b.wordmarkH * (wordmarkDrop + 1 - wordmarkScale)
+		b.wordmarkH *= wordmarkScale
 		if mid, ok := b.locationMiddle(); ok {
 			b.locGap = max(b.locGap+datesMid-shift-mid, 1)
 		}
@@ -813,6 +817,14 @@ func (b *brand) logoHeight() float64 {
 	}
 	return logoBoxH
 }
+
+// The wordmark's place and size, as shares of the span from the top of the
+// title's capitals to the number's baseline: lowered by wordmarkDrop, then
+// shrunk to wordmarkScale with its bottom kept.
+const (
+	wordmarkDrop  = 0.15
+	wordmarkScale = 0.90
+)
 
 // locationGap is the least space between the logo and the location line.
 const locationGap = 2.0
