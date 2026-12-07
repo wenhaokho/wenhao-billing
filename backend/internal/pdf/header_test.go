@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wenhaokho/wenhao-billing/backend/internal/email"
 )
 
 // widePNG is a PNG about 4.3 times as wide as it is tall, the shape of the
@@ -53,6 +55,27 @@ func TestHeaderNameKeepsWholeWordsBesideAWideLogo(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The default logo is the emails' wordmark. It sits on the red band at the
+// widest logo size, and the name still keeps whole words beside it.
+func TestHeaderWordmarkIsTheEmailLogo(t *testing.T) {
+	t.Parallel()
+	if !bytes.Equal(DefaultLogo(), email.Logo()) {
+		t.Fatal("DefaultLogo is not the email wordmark")
+	}
+	b := &brand{logo: DefaultLogo(), wordmark: true, name: "Wenhao Development"}
+	w, _, ok := b.box()
+	if !ok {
+		t.Fatal("wordmark does not decode")
+	}
+	eq(t, "wordmark width", w, float64(logoMaxW))
+	width := b.textCell(&area{Width: headLeftW}).Width
+	for _, line := range wrapText(style(fontDisplay, true, b.nameSize(width), colWhite), b.name, width) {
+		if line != "Wenhao" && line != "Development" && line != "Wenhao Development" {
+			t.Errorf("name line %q splits a word", line)
+		}
 	}
 }
 
