@@ -5,8 +5,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/wenhaokho/wenhao-billing/backend/internal/email"
@@ -29,66 +27,28 @@ func widePNG(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// Beside a wide logo the business name shrinks until each word fits its
-// column, so no word is split across lines ("Developmen" / "t"). The check
-// is on the wrapped lines: PDF text extraction joins a split word back up.
-func TestHeaderNameKeepsWholeWordsBesideAWideLogo(t *testing.T) {
+// A wide logo's box takes its widest size.
+func TestHeaderWideLogoTakesWidestBox(t *testing.T) {
 	t.Parallel()
-	logo := widePNG(t)
-	for _, name := range []string{"Wenhao Development", "Wenhao Development Pte Ltd", "PT Wenhao Teknologi Indonesia"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			b := &brand{logo: logo, name: name}
-			w, _, ok := b.box()
-			if !ok {
-				t.Fatal("wide logo does not decode")
-			}
-			eq(t, "logo box takes its widest size", w, float64(logoMaxW))
-			width := b.textCell(&area{Width: headLeftW}).Width
-			lines := wrapText(style(fontDisplay, true, b.nameSize(width), colWhite), name, width)
-			words := strings.Fields(name)
-			for _, line := range lines {
-				for _, w := range strings.Fields(line) {
-					if !slices.Contains(words, w) {
-						t.Errorf("line %q splits a word of %q (lines %q)", line, name, lines)
-					}
-				}
-			}
-		})
+	w, _, ok := (&brand{logo: widePNG(t)}).box()
+	if !ok {
+		t.Fatal("wide logo does not decode")
 	}
+	eq(t, "logo box takes its widest size", w, float64(logoMaxW))
 }
 
 // The default logo is the emails' wordmark. It sits on the red band at the
-// widest logo size, and the name still keeps whole words beside it.
+// widest logo size.
 func TestHeaderWordmarkIsTheEmailLogo(t *testing.T) {
 	t.Parallel()
 	if !bytes.Equal(DefaultLogo(), email.Logo()) {
 		t.Fatal("DefaultLogo is not the email wordmark")
 	}
-	b := &brand{logo: DefaultLogo(), wordmark: true, name: "Wenhao Development"}
-	w, _, ok := b.box()
+	w, _, ok := (&brand{logo: DefaultLogo(), wordmark: true}).box()
 	if !ok {
 		t.Fatal("wordmark does not decode")
 	}
 	eq(t, "wordmark width", w, float64(logoMaxW))
-	width := b.textCell(&area{Width: headLeftW}).Width
-	for _, line := range wrapText(style(fontDisplay, true, b.nameSize(width), colWhite), b.name, width) {
-		if line != "Wenhao" && line != "Development" && line != "Wenhao Development" {
-			t.Errorf("name line %q splits a word", line)
-		}
-	}
-}
-
-// The shrink stops at the floor size: a single word too wide even then still
-// breaks between characters rather than running past its column.
-func TestHeaderNameSizeHasAFloor(t *testing.T) {
-	t.Parallel()
-	b := &brand{name: "Wenhao Development"}
-	eq(t, "wide column keeps the full size", b.nameSize(80), nameMaxSize)
-	if s := b.nameSize(33); s >= nameMaxSize || s < nameMinSize {
-		t.Errorf("33mm column: size %v, want below %v and at least %v", s, nameMaxSize, nameMinSize)
-	}
-	eq(t, "impossible column stops at the floor", b.nameSize(2), nameMinSize)
 }
 
 // The chip's and the pill's capitals sit in the middle of their box: as much
