@@ -51,6 +51,10 @@ func TestComposeHTML(t *testing.T) {
 		"Kind regards,<br>Wenhao</p>",
 		"Wenhao<br>Jl. Example 1</td>",
 		"Invoice INV-1 for 100.00 USD.</div>",
+		// On a phone the summary stacks each label above its value.
+		"@media only screen and (max-width:600px)",
+		`<td class="sl" style=`,
+		`<td class="sv" align="right"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("html lacks %q", want)
