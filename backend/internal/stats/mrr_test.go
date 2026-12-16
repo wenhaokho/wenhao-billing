@@ -65,6 +65,16 @@ func TestMRREndedTemplateExcluded(t *testing.T) {
 	eq(t, "mrr", mrrOf(t, mrrCase{"USD", "1200", cfg}), []string{})
 }
 
+// A template whose first cycle starts after today bills nothing yet, so it is
+// not recurring revenue today; one starting today counts.
+func TestMRRNotYetStartedTemplateExcluded(t *testing.T) {
+	t.Parallel()
+	eq(t, "mrr", mrrOf(t,
+		mrrCase{"USD", "1200", with(monthly(), "start_date", "2026-07-25")},
+		mrrCase{"USD", "300", with(monthly(), "start_date", "2026-07-24")},
+	), []string{"USD 300.0000"})
+}
+
 func TestMRRNonTemplateRecurringExcluded(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)

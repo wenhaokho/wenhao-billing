@@ -72,9 +72,10 @@ func activeSchedule(raw json.RawMessage, today time.Time) (schedule.Schedule, bo
 
 // MRR is the monthly recurring revenue per currency of the active RECURRING
 // templates, never converted across currencies: a template is skipped when
-// its schedule is paused, unparseable or ended (no current and no later cycle
-// on today). A currency's monthly figures are summed, then rounded half-even
-// to four places. Largest first, equal totals in currency order; never nil.
+// its schedule is paused, unparseable, ended or not started yet (no cycle
+// contains today; the upcoming list still shows a future one). A currency's
+// monthly figures are summed, then rounded half-even to four places. Largest
+// first, equal totals in currency order; never nil.
 func MRR(ctx context.Context, db statsdb.DBTX, today time.Time) ([]invoices.CurrencyAmount, error) {
 	rows, err := statsdb.New(db).ListRecurringTemplates(ctx)
 	if err != nil {
@@ -84,6 +85,9 @@ func MRR(ctx context.Context, db statsdb.DBTX, today time.Time) ([]invoices.Curr
 	for _, t := range rows {
 		s, ok := activeSchedule(t.BillingCycleRef, today)
 		if !ok {
+			continue
+		}
+		if _, current := s.Current(today); !current {
 			continue
 		}
 		totals[t.Currency] = totals[t.Currency].Add(monthlyEquivalent(t.Amount, s.Frequency, s.Interval))
