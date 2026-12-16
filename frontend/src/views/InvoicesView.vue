@@ -101,11 +101,12 @@ const { data: summary } = useQuery<InvoicesSummary>({
     (await api.get<InvoicesSummary>("/stats/invoices-summary")).data,
 });
 
-function formatBucket(rows: CurrencyAmount[] | undefined): string {
-  if (!rows || rows.length === 0) return "—";
-  const [top, ...rest] = [...rows].sort((a, b) => Number(b.amount) - Number(a.amount));
-  const head = `${top.currency} ${formatAmount(top.amount, top.currency)}`;
-  return rest.length ? `${head} +${rest.length}` : head;
+// One line per currency: amounts in different currencies are never summed.
+function formatBucket(rows: CurrencyAmount[] | undefined): string[] {
+  if (!rows || rows.length === 0) return ["—"];
+  return [...rows]
+    .sort((a, b) => Number(b.amount) - Number(a.amount))
+    .map((r) => `${r.currency} ${formatAmount(r.amount, r.currency)}`);
 }
 
 const overdueDisplay = computed(() => formatBucket(summary.value?.overdue));
@@ -245,12 +246,12 @@ function canRecordPayment(row: Invoice): boolean {
     <div class="summary-tiles">
       <div class="tile" :class="{ alert: hasOverdue }">
         <div class="tile-label">Overdue</div>
-        <div class="tile-value">{{ overdueDisplay }}</div>
+        <div class="tile-value"><div v-for="line in overdueDisplay" :key="line">{{ line }}</div></div>
         <div class="tile-sub" data-testid="overdue-sub">{{ overdueSub }}</div>
       </div>
       <div class="tile">
         <div class="tile-label">Due within 30 days</div>
-        <div class="tile-value">{{ due30dDisplay }}</div>
+        <div class="tile-value"><div v-for="line in due30dDisplay" :key="line">{{ line }}</div></div>
         <div class="tile-sub" data-testid="due30d-sub">{{ due30dSub }}</div>
       </div>
       <div class="tile">
