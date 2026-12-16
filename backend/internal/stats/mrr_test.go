@@ -75,6 +75,23 @@ func TestMRRNotYetStartedTemplateExcluded(t *testing.T) {
 	), []string{"USD 300.0000"})
 }
 
+// An inactive customer's templates are not recurring revenue; an active
+// customer's still count.
+func TestMRRInactiveCustomerExcluded(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	gone := newCustomer(t, a, "Gone Corp")
+	exec(t, a, `UPDATE customers SET active = false WHERE customer_id = $1`, gone)
+	kept := newCustomer(t, a, "Kept Corp")
+	template(t, a, gone, "USD", "1200", monthly())
+	template(t, a, kept, "USD", "300", monthly())
+	rows, err := stats.MRR(t.Context(), a.Pool, mrrDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "mrr", amounts(rows), []string{"USD 300.0000"})
+}
+
 func TestMRRNonTemplateRecurringExcluded(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
