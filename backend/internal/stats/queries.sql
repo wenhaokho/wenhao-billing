@@ -38,10 +38,14 @@ SELECT currency, COALESCE(SUM(amount), 0)::numeric AS amount
  ORDER BY currency;
 
 -- name: ListRecurringTemplates :many
--- Python's MRR scan: RECURRING templates of any status.
-SELECT invoice_id, currency, amount, billing_cycle_ref FROM invoices
- WHERE invoice_type = 'RECURRING' AND is_template = true
- ORDER BY invoice_id;
+-- Python's MRR scan: RECURRING templates of any status, less those of an
+-- inactive customer (a template with no customer is kept).
+SELECT i.invoice_id, i.currency, i.amount, i.billing_cycle_ref
+  FROM invoices i
+  LEFT JOIN customers c ON c.customer_id = i.customer_id
+ WHERE i.invoice_type = 'RECURRING' AND i.is_template = true
+   AND c.active IS NOT FALSE
+ ORDER BY i.invoice_id;
 
 -- name: ListUpcomingRecurring :many
 -- The upcoming list's recurring rows: the same templates as the MRR scan with

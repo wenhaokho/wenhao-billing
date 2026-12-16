@@ -404,9 +404,12 @@ func (q *Queries) InvoicedByCustomerCurrencyBetween(ctx context.Context, arg Inv
 }
 
 const listRecurringTemplates = `-- name: ListRecurringTemplates :many
-SELECT invoice_id, currency, amount, billing_cycle_ref FROM invoices
- WHERE invoice_type = 'RECURRING' AND is_template = true
- ORDER BY invoice_id
+SELECT i.invoice_id, i.currency, i.amount, i.billing_cycle_ref
+  FROM invoices i
+  LEFT JOIN customers c ON c.customer_id = i.customer_id
+ WHERE i.invoice_type = 'RECURRING' AND i.is_template = true
+   AND c.active IS NOT FALSE
+ ORDER BY i.invoice_id
 `
 
 type ListRecurringTemplatesRow struct {
@@ -416,7 +419,8 @@ type ListRecurringTemplatesRow struct {
 	BillingCycleRef json.RawMessage
 }
 
-// Python's MRR scan: RECURRING templates of any status.
+// Python's MRR scan: RECURRING templates of any status, less those of an
+// inactive customer (a template with no customer is kept).
 func (q *Queries) ListRecurringTemplates(ctx context.Context) ([]ListRecurringTemplatesRow, error) {
 	rows, err := q.db.Query(ctx, listRecurringTemplates)
 	if err != nil {
