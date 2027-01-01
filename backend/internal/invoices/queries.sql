@@ -170,6 +170,19 @@ FROM (
 ) c
 ORDER BY c.template_invoice_id, c.issue_date DESC NULLS LAST, c.created_at DESC, c.invoice_id DESC;
 
+-- name: ListVoidedTemplateCycles :many
+-- The cycles of templates whose generated invoice was voided. They are never
+-- generated again: FindCycleInvoice finds the VOID invoice. A null template_id
+-- answers for every template.
+SELECT (billing_cycle_ref->>'template_invoice_id')::text AS template_invoice_id,
+       (billing_cycle_ref->>'cycle_key')::text AS cycle_key
+FROM invoices
+WHERE is_template = false AND invoice_type = 'RECURRING' AND status = 'VOID'
+  AND billing_cycle_ref->>'template_invoice_id' IS NOT NULL
+  AND billing_cycle_ref->>'cycle_key' IS NOT NULL
+  AND (sqlc.narg(template_id)::text IS NULL
+       OR billing_cycle_ref->>'template_invoice_id' = sqlc.narg(template_id)::text);
+
 -- name: UpdateTemplate :exec
 -- The columns a template PUT writes (invoicing.py:442-456).
 UPDATE invoices SET

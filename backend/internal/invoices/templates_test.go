@@ -329,6 +329,31 @@ func TestRowsExcludesVoidChildren(t *testing.T) {
 	wantRowDate(t, "previous_issue_date", row.PreviousIssueDate, "2026-06-01")
 }
 
+// The scan never generates a voided cycle again (FindCycleInvoice finds the
+// VOID invoice), so the next run passes over it.
+func TestRowsNextSkipsVoidedCycles(t *testing.T) {
+	t.Parallel()
+	a := newApp(t) // today 2026-01-15
+	only := mkTemplate(t, a, monthly("2026-01-15"))
+	insertChild(t, a.Pool, only.InvoiceID, "2026-01-15", "2026-01-15", "VOID", "2026-01-15 10:00:00")
+	wantRowDate(t, "next_run_date, the only cycle voided", rowFor(t, a, only.InvoiceID).NextRunDate, "2026-02-15")
+
+	later := mkTemplate(t, a, monthly("2026-01-15"))
+	insertChild(t, a.Pool, later.InvoiceID, "2026-01-15", "2026-01-15", "PAID", "2026-01-15 10:00:00")
+	insertChild(t, a.Pool, later.InvoiceID, "2026-02-15", "2026-02-15", "VOID", "2026-02-15 10:00:00")
+	// A voided cycle further ahead does not hide the one still due.
+	insertChild(t, a.Pool, later.InvoiceID, "2026-01-15", "2026-04-15", "VOID", "2026-01-15 11:00:00")
+	wantRowDate(t, "next_run_date", rowFor(t, a, later.InvoiceID).NextRunDate, "2026-03-15")
+
+	setToday(t, a, "2026-02-20")
+	endNow(t, a, later.InvoiceID)
+	row := rowFor(t, a, later.InvoiceID)
+	if row.Status != "ENDED" {
+		t.Errorf("status = %s", row.Status)
+	}
+	wantRowDate(t, "next_run_date once ended", row.NextRunDate, "")
+}
+
 func TestEndNowEndsTemplateWithOverdueCycle(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)

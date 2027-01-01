@@ -1349,6 +1349,45 @@ func (q *Queries) ListUserEmails(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listVoidedTemplateCycles = `-- name: ListVoidedTemplateCycles :many
+SELECT (billing_cycle_ref->>'template_invoice_id')::text AS template_invoice_id,
+       (billing_cycle_ref->>'cycle_key')::text AS cycle_key
+FROM invoices
+WHERE is_template = false AND invoice_type = 'RECURRING' AND status = 'VOID'
+  AND billing_cycle_ref->>'template_invoice_id' IS NOT NULL
+  AND billing_cycle_ref->>'cycle_key' IS NOT NULL
+  AND ($1::text IS NULL
+       OR billing_cycle_ref->>'template_invoice_id' = $1::text)
+`
+
+type ListVoidedTemplateCyclesRow struct {
+	TemplateInvoiceID string
+	CycleKey          string
+}
+
+// The cycles of templates whose generated invoice was voided. They are never
+// generated again: FindCycleInvoice finds the VOID invoice. A null template_id
+// answers for every template.
+func (q *Queries) ListVoidedTemplateCycles(ctx context.Context, templateID *string) ([]ListVoidedTemplateCyclesRow, error) {
+	rows, err := q.db.Query(ctx, listVoidedTemplateCycles, templateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVoidedTemplateCyclesRow
+	for rows.Next() {
+		var i ListVoidedTemplateCyclesRow
+		if err := rows.Scan(&i.TemplateInvoiceID, &i.CycleKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockInvoiceNumbers = `-- name: LockInvoiceNumbers :exec
 SELECT pg_advisory_xact_lock(hashtextextended('invoice-number:' || $1::text, 0))
 `
