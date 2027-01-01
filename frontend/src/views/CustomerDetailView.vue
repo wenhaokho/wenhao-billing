@@ -67,6 +67,7 @@ interface Customer {
 
 interface InvoiceRow {
   invoice_id: string;
+  invoice_number: string | null;
   invoice_type: string;
   currency: string;
   amount: string;
@@ -108,6 +109,32 @@ const invoicesQuery = useQuery<InvoiceRow[]>({
   queryKey: ["customer-invoices", () => props.customerId],
   queryFn: async () =>
     (await api.get<InvoiceRow[]>(`/customers/${props.customerId}/invoices`)).data,
+});
+
+interface RecurringRow {
+  template_id: string;
+  customer_id: string | null;
+  currency: string;
+  amount: string;
+  schedule_description: string;
+  next_run_date: string | null;
+  status: string;
+}
+
+// The Recurring invoices list, which loads every customer's templates.
+const recurringQuery = useQuery<RecurringRow[]>({
+  queryKey: ["recurring-template-rows"],
+  queryFn: async () =>
+    (await api.get<RecurringRow[]>("/invoices/recurring-templates/rows")).data,
+});
+
+// This customer's templates, the ended ones last.
+const recurringRows = computed(() => {
+  const mine = (recurringQuery.data.value ?? []).filter((r) => r.customer_id === props.customerId);
+  return [
+    ...mine.filter((r) => r.status !== "ENDED"),
+    ...mine.filter((r) => r.status === "ENDED"),
+  ];
 });
 
 interface QuotationRow {
@@ -194,7 +221,16 @@ function goBack() {
 }
 
 const queryClient = useQueryClient();
-const activeTab = ref<string | number>("overview");
+// ?tab= reopens the tab an invoice was opened from (see openInvoice).
+const TABS = ["overview", "invoices", "quotations", "edit"];
+const queryTab = String(router.currentRoute.value.query.tab);
+const activeTab = ref<string | number>(TABS.includes(queryTab) ? queryTab : "overview");
+
+function openInvoice(name: "invoice-edit" | "invoice-recurring-edit", id: string) {
+  const from = `/customers/${props.customerId}?tab=${activeTab.value}`;
+  router.push({ name, params: { id }, query: { from } });
+}
+
 const form = ref<CustomerFormData>(emptyCustomerForm());
 const saveError = ref<string | null>(null);
 const saveOk = ref(false);
@@ -473,6 +509,54 @@ watch(
                 </Column>
               </DataTable>
             </div>
+
+            <div class="card-section">
+              <div class="section-head">
+                <h3 class="card-title">Recurring invoices</h3>
+              </div>
+              <Message v-if="recurringQuery.error.value" severity="error" :closable="false">
+                Failed to load recurring invoices.
+              </Message>
+              <DataTable
+                v-else
+                :value="recurringRows"
+                :loading="recurringQuery.isLoading.value"
+                size="small"
+                striped-rows
+                data-key="template_id"
+              >
+                <template #empty>
+                  <div class="empty-mini">No recurring invoices.</div>
+                </template>
+                <Column header="Status" :style="{ width: '120px' }">
+                  <template #body="{ data: row }">
+                    <StatusTag :status="row.status" />
+                  </template>
+                </Column>
+                <Column field="schedule_description" header="Schedule" />
+                <Column header="Next" body-class="cell-nowrap">
+                  <template #body="{ data: row }">{{ row.next_run_date ?? "—" }}</template>
+                </Column>
+                <Column header="Amount" body-class="cell-nowrap" :body-style="{ textAlign: 'right' }" :header-style="{ textAlign: 'right' }">
+                  <template #body="{ data: row }">
+                    <span class="num">{{ formatAmount(row.amount, row.currency) }}</span>
+                    <span class="ccy"> {{ row.currency }}</span>
+                  </template>
+                </Column>
+                <Column header="" body-class="cell-nowrap" :body-style="{ textAlign: 'right' }">
+                  <template #body="{ data: row }">
+                    <Button
+                      label="View"
+                      size="small"
+                      severity="secondary"
+                      outlined
+                      @click="openInvoice('invoice-recurring-edit', row.template_id)">
+                      <template #icon><AppIcon name="eye" /></template>
+                    </Button>
+                  </template>
+                </Column>
+              </DataTable>
+            </div>
           </TabPanel>
 
           <TabPanel value="invoices">
@@ -488,6 +572,12 @@ watch(
               <template #empty>
                 <div class="empty-mini">No invoices for this customer.</div>
               </template>
+              <Column header="Invoice #" body-class="cell-nowrap">
+                <template #body="{ data: row }">
+                  <span v-if="row.invoice_number" class="doc-no">{{ row.invoice_number }}</span>
+                  <span v-else class="muted">—</span>
+                </template>
+              </Column>
               <Column header="Status" :style="{ width: '120px' }">
                 <template #body="{ data: row }">
                   <StatusTag v-if="isOverdue(row)" status="OVERDUE" />
@@ -511,6 +601,18 @@ watch(
                 <template #body="{ data: row }">
                   <span class="num">{{ formatAmount(row.balance_due, row.currency) }}</span>
                   <span class="ccy"> {{ row.currency }}</span>
+                </template>
+              </Column>
+              <Column header="" body-class="cell-nowrap" :body-style="{ textAlign: 'right' }">
+                <template #body="{ data: row }">
+                  <Button
+                    label="View"
+                    size="small"
+                    severity="secondary"
+                    outlined
+                    @click="openInvoice('invoice-edit', row.invoice_id)">
+                    <template #icon><AppIcon name="eye" /></template>
+                  </Button>
                 </template>
               </Column>
             </DataTable>
@@ -637,6 +739,7 @@ watch(
 .kpi-link { color: var(--wb-red); font-size: 16px; letter-spacing: -0.2px; }
 
 .card-section { margin-top: 0; }
+.card-section + .card-section { border-top: 1px solid var(--wb-line); }
 .section-head {
   display: flex; justify-content: space-between; align-items: center;
   padding: 18px 24px;
