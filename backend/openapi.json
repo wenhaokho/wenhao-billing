@@ -10164,7 +10164,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "A customer's open invoices, totals owed and paid, and latest invoice",
+        "summary": "A customer's open invoices, totals owed and paid, and latest issued invoice",
         "tags": [
           "invoices"
         ]
@@ -10228,7 +10228,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Every invoice of a customer (templates too), latest issue date first",
+        "summary": "Every invoice of a customer (never templates), latest issue date first",
         "tags": [
           "invoices"
         ]

@@ -488,25 +488,49 @@ func TestBillingSummaryEmptyCustomer(t *testing.T) {
 	}
 }
 
-// TestBillingSummaryIncludesTemplates pins the Python behaviour kept: a
-// recurring template is a DRAFT with its amount owing, and the summary and
-// the customer's invoice list do not leave it out.
-func TestBillingSummaryIncludesTemplates(t *testing.T) {
+// TestCustomerViewsLeaveOutTemplates: a recurring template is stored as a DRAFT
+// with its amount owing and no dates, but it bills nothing itself, so neither
+// the summary, the customer's invoice list nor the balances count it.
+func TestCustomerViewsLeaveOutTemplates(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	c := insertCustomer(t, a.Pool, "NONE", "", false)
 	x := newRow(c)
 	x.typ, x.status, x.amount, x.template, x.currency = "RECURRING", "DRAFT", "300", true, "IDR"
-	template := insertRow(t, a.Pool, x)
+	x.issue, x.due = "", ""
+	insertRow(t, a.Pool, x)
+	y := newRow(c)
+	y.status, y.balance, y.issue = "PAID", "0", "2026-01-10"
+	paid := insertRow(t, a.Pool, y)
 
 	s := summaryOf(t, a, c)
-	wantIDs(t, "recurring", idsOf(s.Recurring), template)
-	wantIDs(t, "unpaid_invoices", idsOf(s.UnpaidInvoices), template)
-	wantAmounts(t, "total_unpaid", s.TotalUnpaid, "IDR", "300")
-	wantIDs(t, "invoices", idsOf(apitest.Decode[[]InvoiceOut](t, a.Do(t, http.MethodGet, customerInvoicesPath(c), nil), http.StatusOK)), template)
-	// The balances view, in contrast, never counts a template.
+	wantIDs(t, "recurring", idsOf(s.Recurring))
+	wantIDs(t, "unpaid_invoices", idsOf(s.UnpaidInvoices))
+	wantAmounts(t, "total_unpaid", s.TotalUnpaid)
+	wantDate(t, "last_invoice_issue_date", s.LastInvoiceIssueDate, "2026-01-10")
+	wantIDs(t, "invoices", idsOf(apitest.Decode[[]InvoiceOut](t, a.Do(t, http.MethodGet, customerInvoicesPath(c), nil), http.StatusOK)), paid)
 	if got := balancesAt(t, a, balancesToday); len(got) != 0 {
 		t.Errorf("balances = %+v", got)
+	}
+}
+
+// TestBillingSummaryLastInvoiceWasIssued: the page shows the latest invoice as
+// the last item sent, so a DRAFT or a VOID one is not it.
+func TestBillingSummaryLastInvoiceWasIssued(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	c := insertCustomer(t, a.Pool, "NONE", "", false)
+	mk := func(status, issue string) uuid.UUID {
+		x := newRow(c)
+		x.status, x.issue = status, issue
+		return insertRow(t, a.Pool, x)
+	}
+	sent := mk("SENT", "2026-01-01")
+	mk("DRAFT", "2026-01-02")
+	mk("VOID", "2026-01-03")
+	s := summaryOf(t, a, c)
+	if s.LastInvoiceID == nil || *s.LastInvoiceID != sent {
+		t.Errorf("last_invoice_id = %v, want %s (the sent one)", s.LastInvoiceID, sent)
 	}
 }
 
