@@ -340,15 +340,17 @@ func (s templateState) endNowDate(today time.Time) time.Time {
 	return end
 }
 
-// stateFor is the state of a template whose stored schedule is cfg and whose
-// latest generated cycle is previous (nil when none was generated).
-func stateFor(cfg map[string]any, previous *time.Time) templateState {
+// stateFor is the state of a template whose stored schedule is cfg, whose
+// latest generated cycle is previous (nil when none was generated) and whose
+// voided cycles have the keys in voided.
+func stateFor(cfg map[string]any, previous *time.Time, voided map[string]bool) templateState {
 	s, err := schedule.Parse(cfg)
 	if err != nil {
 		return templateState{}
 	}
 	// _next_run_for (invoices.py:175-182): the cycle after the previous one,
-	// or the first cycle; never one the scan skips (BillFrom).
+	// or the first cycle; never one the scan skips (BillFrom) or finds
+	// already generated, as a voided one is.
 	anchor := s.Start.AddDate(0, 0, -1)
 	if previous != nil {
 		anchor = *previous
@@ -357,6 +359,9 @@ func stateFor(cfg map[string]any, previous *time.Time) templateState {
 		anchor = s.BillFrom.AddDate(0, 0, -1)
 	}
 	c, ok := s.NextAfter(anchor)
+	for ok && voided[schedule.Key(c)] {
+		c, ok = s.NextAfter(c.Start)
+	}
 	return templateState{sched: s, valid: true, next: c.Start, hasNext: ok}
 }
 
@@ -371,7 +376,28 @@ func templateStateOf(ctx context.Context, q *invoicesdb.Queries, inv invoicesdb.
 	if len(children) > 0 {
 		previous = previousCycleDate(children[0])
 	}
-	return stateFor(storedConfig(inv.BillingCycleRef), previous), nil
+	voided, err := voidedCycles(ctx, q, &tid)
+	if err != nil {
+		return templateState{}, err
+	}
+	return stateFor(storedConfig(inv.BillingCycleRef), previous, voided[tid]), nil
+}
+
+// voidedCycles is the cycle keys whose generated invoice was voided, by
+// template: of templateID, or of every template when it is nil.
+func voidedCycles(ctx context.Context, q *invoicesdb.Queries, templateID *string) (map[string]map[string]bool, error) {
+	rows, err := q.ListVoidedTemplateCycles(ctx, templateID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string]bool)
+	for _, r := range rows {
+		if out[r.TemplateInvoiceID] == nil {
+			out[r.TemplateInvoiceID] = make(map[string]bool)
+		}
+		out[r.TemplateInvoiceID][r.CycleKey] = true
+	}
+	return out, nil
 }
 
 // previousCycleDate is _previous_cycle_date (invoices.py:156-172) of the
@@ -404,6 +430,10 @@ func templateRows(ctx context.Context, q *invoicesdb.Queries) ([]RecurringTempla
 	for _, c := range children {
 		latest[c.TemplateInvoiceID] = c
 	}
+	voided, err := voidedCycles(ctx, q, nil)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]RecurringTemplateRow, 0, len(templates))
 	for _, t := range templates {
 		row := RecurringTemplateRow{
@@ -417,7 +447,7 @@ func templateRows(ctx context.Context, q *invoicesdb.Queries) ([]RecurringTempla
 		}
 		row.PreviousIssueDate = dateOrNil(previous)
 		cfg := storedConfig(t.BillingCycleRef)
-		st := stateFor(cfg, previous)
+		st := stateFor(cfg, previous, voided[t.InvoiceID.String()])
 		if !st.valid {
 			row.ScheduleDescription, row.Status = "Schedule not configured", "MISCONFIGURED"
 			out = append(out, row)
