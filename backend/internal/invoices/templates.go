@@ -21,7 +21,7 @@ import (
 type RecurringSchedule struct {
 	Frequency      string                           `json:"frequency" enum:"DAILY,WEEKLY,MONTHLY,YEARLY"`
 	Interval       platform.NotNull[int]            `json:"interval" minimum:"1" maximum:"1000" doc:"Defaults to 1."`
-	StartDate      platform.Date                    `json:"start_date" doc:"The first cycle's first day."`
+	StartDate      platform.Date                    `json:"start_date" doc:"The first cycle's first day. A cycle that began before the day the template is created, resumed or rescheduled is not generated automatically."`
 	EndMode        platform.NotNull[string]         `json:"end_mode" enum:"NEVER,ON_DATE,AFTER_N" doc:"Defaults to NEVER."`
 	EndDate        platform.Optional[platform.Date] `json:"end_date" doc:"Required with ON_DATE (the last day a cycle may start); stored whenever sent."`
 	EndAfterCycles platform.Optional[int]           `json:"end_after_cycles" minimum:"1" maximum:"1000" doc:"Required with AFTER_N; stored whenever sent."`
@@ -66,7 +66,7 @@ type RecurringTemplateRow struct {
 	Frequency           *string        `json:"frequency"`
 	StartDate           *platform.Date `json:"start_date"`
 	EndMode             *string        `json:"end_mode"`
-	NextRunDate         *platform.Date `json:"next_run_date" doc:"The cycle after the latest generated one (the first cycle when none was); null once the schedule has ended."`
+	NextRunDate         *platform.Date `json:"next_run_date" doc:"The cycle after the latest generated one (the first cycle when none was), never one that began before the template was created, resumed or rescheduled; null once the schedule has ended."`
 	PreviousIssueDate   *platform.Date `json:"previous_issue_date" doc:"The cycle date of the generated invoice with the latest issue date (its issue date when it has no ISO cycle key)."`
 	GeneratedCount      int            `json:"generated_count" doc:"Generated invoices that are not VOID."`
 	Status              string         `json:"status" doc:"ACTIVE, PAUSED, ENDED (outranks PAUSED) or MISCONFIGURED."`
@@ -96,6 +96,16 @@ func scheduleConfig(s RecurringSchedule) (map[string]any, error) {
 	return cfg, nil
 }
 
+// billFromToday stops the scan from generating the cycles of cfg, a schedule
+// starting on start, that began before today: they were billed by hand, or
+// not meant to be billed (PORT-NOTES 173). A schedule starting today or later
+// has none and is stored as Python stored it.
+func billFromToday(cfg map[string]any, start, today time.Time) {
+	if start.Before(today) {
+		cfg["bill_from"] = today.Format(time.DateOnly)
+	}
+}
+
 // storedConfig is a stored billing_cycle_ref as Python reads it, its whole
 // numbers kept as written; nil when it is null or not an object.
 func storedConfig(raw json.RawMessage) map[string]any {
@@ -119,17 +129,17 @@ func templateLines(lines []LineItemIn) []LineIn {
 // CreateTemplate is the create-template route's template: the negative
 // checks, then createTemplate in tx. Exported for the MCP
 // create_recurring_template tool (inventory §4).
-func CreateTemplate(ctx context.Context, tx pgx.Tx, b RecurringTemplateCreate) (InvoiceOut, error) {
+func CreateTemplate(ctx context.Context, tx pgx.Tx, b RecurringTemplateCreate, today time.Time) (InvoiceOut, error) {
 	if err := checkTemplate(b); err != nil {
 		return InvoiceOut{}, err
 	}
-	return createTemplate(ctx, tx, b)
+	return createTemplate(ctx, tx, b, today)
 }
 
 // createTemplate is Python's create_recurring_template (invoicing.py:364-412):
 // a DRAFT RECURRING template with no number and no dates, its schedule in
-// billing_cycle_ref.
-func createTemplate(ctx context.Context, tx pgx.Tx, b RecurringTemplateCreate) (InvoiceOut, error) {
+// billing_cycle_ref, billed from today (billFromToday).
+func createTemplate(ctx context.Context, tx pgx.Tx, b RecurringTemplateCreate, today time.Time) (InvoiceOut, error) {
 	q := invoicesdb.New(tx)
 	if len(b.LineItems) == 0 {
 		return InvoiceOut{}, refuse("template_line_items_required", "recurring template must have at least one line item")
@@ -138,6 +148,7 @@ func createTemplate(ctx context.Context, tx pgx.Tx, b RecurringTemplateCreate) (
 	if err != nil {
 		return InvoiceOut{}, err
 	}
+	billFromToday(cfg, b.Schedule.StartDate.Time, today)
 	ref, err := json.Marshal(cfg)
 	if err != nil {
 		return InvoiceOut{}, err
@@ -172,9 +183,11 @@ func createTemplate(ctx context.Context, tx pgx.Tx, b RecurringTemplateCreate) (
 // updateTemplate is the PUT (invoices.py:299-317, invoicing.py:415-464): an
 // ended template is refused (409) before anything else; then every field,
 // the lines and the schedule are replaced, the pause flag kept, and the
-// withholding merged as a PATCH merges it. It takes the template's advisory
-// lock before reading anything, as Trigger does (see Trigger for the order).
-func updateTemplate(ctx context.Context, tx pgx.Tx, id uuid.UUID, b RecurringTemplateCreate) (InvoiceOut, error) {
+// withholding merged as a PATCH merges it. A schedule whose cycles start on
+// other days is billed from today (billFromToday). It takes the template's
+// advisory lock before reading anything, as Trigger does (see Trigger for the
+// order).
+func updateTemplate(ctx context.Context, tx pgx.Tx, id uuid.UUID, b RecurringTemplateCreate, today time.Time) (InvoiceOut, error) {
 	q := invoicesdb.New(tx)
 	if err := q.LockRecurringTemplate(ctx, id.String()); err != nil {
 		return InvoiceOut{}, err
@@ -200,8 +213,17 @@ func updateTemplate(ctx context.Context, tx pgx.Tx, id uuid.UUID, b RecurringTem
 	if err != nil {
 		return InvoiceOut{}, err
 	}
-	if schedule.IsPaused(storedConfig(inv.BillingCycleRef)) {
+	stored := storedConfig(inv.BillingCycleRef)
+	if schedule.IsPaused(stored) {
 		cfg["paused"] = true
+	}
+	start := b.Schedule.StartDate.Time
+	sameCycles := st.valid && st.sched.Frequency == b.Schedule.Frequency &&
+		st.sched.Interval == b.Schedule.Interval.Or(1) && st.sched.Start.Equal(start)
+	if !sameCycles {
+		billFromToday(cfg, start, today)
+	} else if from := stored["bill_from"]; from != nil {
+		cfg["bill_from"] = from
 	}
 	ref, err := json.Marshal(cfg)
 	if err != nil {
@@ -235,7 +257,8 @@ func updateTemplate(ctx context.Context, tx pgx.Tx, id uuid.UUID, b RecurringTem
 }
 
 // actOnTemplate is the PATCH (invoices.py:324-362). PAUSE and RESUME set and
-// clear the pause flag, and are refused on an ended template. END_NOW ends
+// clear the pause flag, and are refused on an ended template; a template that
+// was paused is billed from today (billFromToday). END_NOW ends
 // the schedule before every cycle not generated yet, unless it has already
 // ended (it is idempotent), and always clears the pause flag. It takes the
 // template's advisory lock first, as Trigger does.
@@ -267,6 +290,9 @@ func actOnTemplate(ctx context.Context, tx pgx.Tx, id uuid.UUID, action string, 
 	case "PAUSE":
 		cfg["paused"] = true
 	case "RESUME":
+		if schedule.IsPaused(cfg) {
+			billFromToday(cfg, st.sched.Start, today)
+		}
 		delete(cfg, "paused")
 	case "END_NOW":
 		if !st.ended() {
@@ -322,10 +348,13 @@ func stateFor(cfg map[string]any, previous *time.Time) templateState {
 		return templateState{}
 	}
 	// _next_run_for (invoices.py:175-182): the cycle after the previous one,
-	// or the first cycle.
+	// or the first cycle; never one the scan skips (BillFrom).
 	anchor := s.Start.AddDate(0, 0, -1)
 	if previous != nil {
 		anchor = *previous
+	}
+	if s.BillFrom != nil && anchor.Before(*s.BillFrom) {
+		anchor = s.BillFrom.AddDate(0, 0, -1)
 	}
 	c, ok := s.NextAfter(anchor)
 	return templateState{sched: s, valid: true, next: c.Start, hasNext: ok}
@@ -424,7 +453,8 @@ func dateOrNil(d *time.Time) *platform.Date {
 type templateCreateIn struct{ Body RecurringTemplateCreate }
 
 func (r routes) createTemplate(ctx context.Context, in *templateCreateIn) (*invoiceBody, error) {
-	return r.inTx(ctx, func(tx pgx.Tx) (InvoiceOut, error) { return CreateTemplate(ctx, tx, in.Body) })
+	today := platform.TodayUTC(r.clock)
+	return r.inTx(ctx, func(tx pgx.Tx) (InvoiceOut, error) { return CreateTemplate(ctx, tx, in.Body, today) })
 }
 
 // checkTemplate is checkFields for a template: the negative discount value,
@@ -479,7 +509,10 @@ func (r routes) updateTemplate(ctx context.Context, in *templateUpdateIn) (*invo
 	if err := checkTemplate(in.Body); err != nil {
 		return nil, err
 	}
-	return r.inTx(ctx, func(tx pgx.Tx) (InvoiceOut, error) { return updateTemplate(ctx, tx, in.TemplateID, in.Body) })
+	today := platform.TodayUTC(r.clock)
+	return r.inTx(ctx, func(tx pgx.Tx) (InvoiceOut, error) {
+		return updateTemplate(ctx, tx, in.TemplateID, in.Body, today)
+	})
 }
 
 type templateActionIn struct {

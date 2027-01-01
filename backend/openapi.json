@@ -6571,7 +6571,7 @@
             "type": "integer"
           },
           "start_date": {
-            "description": "The first cycle's first day.",
+            "description": "The first cycle's first day. A cycle that began before the day the template is created, resumed or rescheduled is not generated automatically.",
             "examples": [
               "2026-03-09"
             ],
@@ -6779,7 +6779,7 @@
             "type": "integer"
           },
           "next_run_date": {
-            "description": "The cycle after the latest generated one (the first cycle when none was); null once the schedule has ended.",
+            "description": "The cycle after the latest generated one (the first cycle when none was), never one that began before the template was created, resumed or rescheduled; null once the schedule has ended.",
             "examples": [
               "2026-03-09"
             ],

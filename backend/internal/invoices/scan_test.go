@@ -84,6 +84,72 @@ func TestScanGeneratesDueTemplatesAndSkipsPausedEnded(t *testing.T) {
 	wantChildKeys(t, a, "due in May", due.InvoiceID, "2026-03-01", "2026-05-01")
 }
 
+// The scan bills a cycle up to its last day, so a template set up after its
+// cycle began would draft it again (Ape Works, 2026-12-17: the 14 September
+// cycle, already billed by hand). Only cycles starting on or after the day
+// the template was created, resumed or rescheduled are generated.
+
+func TestScanSkipsACycleBegunBeforeTheTemplateWasCreated(t *testing.T) {
+	t.Parallel()
+	a := newApp(t) // today 2026-01-15
+	yearly := mkTemplate(t, a, map[string]any{"frequency": "YEARLY", "start_date": "2025-09-14"})
+	wantRowDate(t, "next_run_date", rowFor(t, a, yearly.InvoiceID).NextRunDate, "2026-09-14")
+	// One starting today is billed, by a later scan too if today's is missed.
+	today := mkTemplate(t, a, monthly("2026-01-15"))
+	wantRowDate(t, "next_run_date", rowFor(t, a, today.InvoiceID).NextRunDate, "2026-01-15")
+
+	scan(t, a, "2026-01-17", nil)
+	wantChildKeys(t, a, "begun before", yearly.InvoiceID)
+	wantChildKeys(t, a, "starting today", today.InvoiceID, "2026-01-15")
+	scan(t, a, "2026-09-15", nil)
+	wantChildKeys(t, a, "next cycle", yearly.InvoiceID, "2026-09-14")
+}
+
+func TestScanSkipsACycleBegunBeforeTheResume(t *testing.T) {
+	t.Parallel()
+	a := newApp(t) // today 2026-01-15
+	paused := mkTemplate(t, a, monthly("2026-01-15"))
+	running := mkTemplate(t, a, monthly("2026-01-15"))
+	apitest.Decode[InvoiceOut](t, act(t, a, paused.InvoiceID, "PAUSE"), http.StatusOK)
+
+	setToday(t, a, "2026-02-20")
+	apitest.Decode[InvoiceOut](t, act(t, a, paused.InvoiceID, "RESUME"), http.StatusOK)
+	// Resuming a template that is not paused changes nothing.
+	apitest.Decode[InvoiceOut](t, act(t, a, running.InvoiceID, "RESUME"), http.StatusOK)
+	wantRowDate(t, "next_run_date", rowFor(t, a, paused.InvoiceID).NextRunDate, "2026-03-15")
+
+	scan(t, a, "2026-02-21", nil)
+	wantChildKeys(t, a, "resumed", paused.InvoiceID)
+	wantChildKeys(t, a, "never paused", running.InvoiceID, "2026-02-15")
+	scan(t, a, "2026-03-15", nil)
+	wantChildKeys(t, a, "resumed, next cycle", paused.InvoiceID, "2026-03-15")
+}
+
+func TestScanSkipsACycleBegunBeforeTheReschedule(t *testing.T) {
+	t.Parallel()
+	a := newApp(t) // today 2026-01-15
+	yearly := func(start string) map[string]any {
+		return map[string]any{"frequency": "YEARLY", "start_date": start}
+	}
+	put := func(tpl InvoiceOut, sched map[string]any) {
+		apitest.Decode[InvoiceOut](t, a.Do(t, http.MethodPut, templatePath(tpl.InvoiceID), templateBody(*tpl.CustomerID, sched)), http.StatusOK)
+	}
+	moved := mkTemplate(t, a, yearly("2026-09-14"))
+	same := mkTemplate(t, a, monthly("2026-01-15"))
+
+	setToday(t, a, "2026-01-17")
+	put(moved, yearly("2025-09-14"))
+	put(same, monthly("2026-01-15")) // saved with its schedule unchanged
+	scan(t, a, "2026-01-18", nil)
+	wantChildKeys(t, a, "moved to the past", moved.InvoiceID)
+	wantChildKeys(t, a, "schedule unchanged", same.InvoiceID, "2026-01-15")
+
+	// A later save keeps the rule: the skipped cycle does not come back.
+	put(moved, yearly("2025-09-14"))
+	scan(t, a, "2026-01-19", nil)
+	wantChildKeys(t, a, "saved again", moved.InvoiceID)
+}
+
 func TestScanIsolatesAFailingTemplate(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)

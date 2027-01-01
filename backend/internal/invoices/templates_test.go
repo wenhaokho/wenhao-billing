@@ -177,9 +177,10 @@ func TestCreateTemplatePersistsEndCondition(t *testing.T) {
 	if cfg["end_mode"] != "ON_DATE" || cfg["end_date"] != "2026-06-30" || cfg["interval"] != json.Number("1") {
 		t.Errorf("cfg = %v", cfg)
 	}
-	// Each end field is stored whenever it is sent, whatever the end mode.
+	// Each end field is stored whenever it is sent, whatever the end mode. The
+	// start is past, so the template is billed from today (PORT-NOTES 173).
 	out = mkTemplate(t, a, map[string]any{"frequency": "MONTHLY", "start_date": "2026-01-01", "end_date": "2026-06-30", "end_after_cycles": 4})
-	if want := `{"end_date":"2026-06-30","end_mode":"NEVER","interval":1,"frequency":"MONTHLY","start_date":"2026-01-01","end_after_cycles":4}`; string(out.BillingCycleRef) != want {
+	if want := `{"end_date":"2026-06-30","end_mode":"NEVER","interval":1,"bill_from":"2026-01-15","frequency":"MONTHLY","start_date":"2026-01-01","end_after_cycles":4}`; string(out.BillingCycleRef) != want {
 		t.Errorf("billing_cycle_ref = %s, want %s", out.BillingCycleRef, want)
 	}
 }
@@ -352,19 +353,20 @@ func TestEndNowEndsTemplateWithOverdueCycle(t *testing.T) {
 func TestEndNowEndsTemplateThatNeverGenerated(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
-	// Today is 2026-01-15: the first cycle (2026-01-01) is overdue. AFTER_N's
-	// count goes: the template now ends on a date.
-	out := mkTemplate(t, a, map[string]any{"frequency": "MONTHLY", "start_date": "2026-01-01", "end_mode": "AFTER_N", "end_after_cycles": 12})
+	// The first cycle (2026-01-15) is overdue: no scan ran. AFTER_N's count
+	// goes: the template now ends on a date.
+	out := mkTemplate(t, a, map[string]any{"frequency": "MONTHLY", "start_date": "2026-01-15", "end_mode": "AFTER_N", "end_after_cycles": 12})
+	setToday(t, a, "2026-02-01")
 	got := endNow(t, a, out.InvoiceID)
 	row := rowFor(t, a, out.InvoiceID)
 	if row.Status != "ENDED" {
 		t.Errorf("status = %s", row.Status)
 	}
 	wantRowDate(t, "next_run_date", row.NextRunDate, "")
-	if key := cycleKeyFor(t, a, out.InvoiceID, "2026-01-15"); key != "" {
+	if key := cycleKeyFor(t, a, out.InvoiceID, "2026-02-01"); key != "" {
 		t.Errorf("cycle key = %q", key)
 	}
-	if want := `{"end_date":"2025-12-31","end_mode":"ON_DATE","interval":1,"frequency":"MONTHLY","start_date":"2026-01-01"}`; string(got.BillingCycleRef) != want {
+	if want := `{"end_date":"2026-01-14","end_mode":"ON_DATE","interval":1,"frequency":"MONTHLY","start_date":"2026-01-15"}`; string(got.BillingCycleRef) != want {
 		t.Errorf("billing_cycle_ref = %s, want %s", got.BillingCycleRef, want)
 	}
 }
@@ -608,7 +610,7 @@ func TestPatchUnknownActionIs400(t *testing.T) {
 		t.Errorf("not paused: %s", got.BillingCycleRef)
 	}
 	got = apitest.Decode[InvoiceOut](t, act(t, a, out.InvoiceID, "Resume"), http.StatusOK)
-	if want := `{"end_mode":"NEVER","interval":1,"frequency":"MONTHLY","start_date":"2026-01-01"}`; string(got.BillingCycleRef) != want {
+	if want := `{"end_mode":"NEVER","interval":1,"bill_from":"2026-01-15","frequency":"MONTHLY","start_date":"2026-01-01"}`; string(got.BillingCycleRef) != want {
 		t.Errorf("billing_cycle_ref = %s, want %s", got.BillingCycleRef, want)
 	}
 }
@@ -694,7 +696,7 @@ func TestPutPreservesPaused(t *testing.T) {
 	apitest.Decode[InvoiceOut](t, act(t, a, out.InvoiceID, "PAUSE"), http.StatusOK)
 	got := apitest.Decode[InvoiceOut](t, a.Do(t, http.MethodPut, templatePath(out.InvoiceID), putBody(*out.CustomerID)), http.StatusOK)
 	// The payload's schedule replaces the stored one; only paused is kept.
-	if want := `{"paused":true,"end_mode":"NEVER","interval":1,"frequency":"MONTHLY","start_date":"2026-01-01"}`; string(got.BillingCycleRef) != want {
+	if want := `{"paused":true,"end_mode":"NEVER","interval":1,"bill_from":"2026-01-15","frequency":"MONTHLY","start_date":"2026-01-01"}`; string(got.BillingCycleRef) != want {
 		t.Errorf("billing_cycle_ref = %s, want %s", got.BillingCycleRef, want)
 	}
 	if row := rowFor(t, a, out.InvoiceID); row.Status != "PAUSED" {

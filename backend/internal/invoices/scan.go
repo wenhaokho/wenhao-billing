@@ -18,7 +18,9 @@ import (
 // templates oldest first. generated counts every invoice a trigger returned,
 // idempotent replays included (as Python). notify hears once, after the
 // commits, of the drafts this scan created; nil logs them. Only the cycle
-// containing today is generated: missed cycles are never backfilled.
+// containing today is generated: missed cycles are never backfilled, and one
+// that began before the template was created, resumed or rescheduled is not
+// generated at all (PORT-NOTES 173).
 //
 // Go changes this (port note): each trigger runs in its own transaction,
 // and a failing one is logged and skipped, where Python rolled the whole

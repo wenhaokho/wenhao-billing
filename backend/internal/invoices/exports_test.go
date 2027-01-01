@@ -152,7 +152,7 @@ func TestExportInvoiceCreateTemplateTrigger(t *testing.T) {
 			PaymentTerms: "Net 14",
 			LineItems:    []LineItemIn{exportInvoiceLine()},
 			Schedule:     schedule,
-		})
+		}, day("2026-01-15"))
 		return err
 	})
 	if err != nil {

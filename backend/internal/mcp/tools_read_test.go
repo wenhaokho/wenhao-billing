@@ -1251,6 +1251,8 @@ var changedDescriptions = map[string]string{
 	"update_bill":        descUpdateBill,
 	// UI revamp part 2: the 24 h per-customer repeat guard and its force.
 	"send_payment_reminder": descSendReminder,
+	// PORT-NOTES 173: a cycle begun before the template is not auto-billed.
+	"create_recurring_template": descCreateTemplate,
 }
 
 // addedInputs are the optional inputs Go added to a tool on purpose, each

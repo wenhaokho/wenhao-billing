@@ -71,6 +71,23 @@ func TestPausedTemplateReturnsNoneEvenWhenCycleIsDue(t *testing.T) {
 	assert.Equal(t, "2026-05-01", k)
 }
 
+func TestCycleBegunBeforeBillFromReturnsNone(t *testing.T) {
+	t.Parallel()
+	cfg := map[string]any{"frequency": "MONTHLY", "interval": 1, "start_date": "2026-05-01", "bill_from": "2026-05-02"}
+	_, ok := schedule.CycleKeyFor(cfg, day(2026, 5, 31))
+	assert.False(t, ok)
+	k, ok := schedule.CycleKeyFor(cfg, day(2026, 6, 1))
+	assert.True(t, ok)
+	assert.Equal(t, "2026-06-01", k)
+	cfg["bill_from"] = "2026-05-01" // the cycle's own first day is billed
+	k, ok = schedule.CycleKeyFor(cfg, day(2026, 5, 31))
+	assert.True(t, ok)
+	assert.Equal(t, "2026-05-01", k)
+	cfg["bill_from"] = "soon"
+	_, ok = schedule.CycleKeyFor(cfg, day(2026, 5, 31))
+	assert.False(t, ok)
+}
+
 func TestPastAfterNReturnsNone(t *testing.T) {
 	t.Parallel()
 	cfg := map[string]any{
