@@ -73,7 +73,7 @@ const (
 	descUpdateInvoice  = "Edit a DRAFT invoice. `changes` keys are InvoiceUpdate field names (e.g.\nnotes, payment_terms, discount_type/discount_value, line_items,\nwht_type/wht_rate/wht_gross_up). Gross-up raises the invoice so that after\nthe client withholds PPh you still receive the full base amount. Autonomous.\n\nUnknown keys are rejected rather than applied, so a near-miss like \"note\"\nor \"terms\" errors instead of being dropped by Pydantic's default\nextra=\"ignore\" while the tool still reports success."
 	descFinalize       = "Issue a DRAFT invoice (-> OPEN; becomes SENT only when emailed).\n\nAutonomous (internal, reversible via void). A zero-value invoice settles\nstraight to PAID."
 	descVoid           = "Void an invoice (reversible state, not a delete). Autonomous."
-	descCreateTemplate = "Create a recurring invoice template (is_template=True, DRAFT).\n`schedule` matches RecurringSchedule fields (frequency, interval,\nstart_date, end_mode, end_date?, end_after_cycles?). Optional withholding\nvia `wht_type` NONE|PPH21|PPH23, `wht_rate`, `wht_gross_up`; gross-up\nraises the invoice so that after the client withholds PPh you still\nreceive the full base amount. Autonomous."
+	descCreateTemplate = "Create a recurring invoice template (is_template=True, DRAFT).\n`schedule` matches RecurringSchedule fields (frequency, interval,\nstart_date, end_mode, end_date?, end_after_cycles?). A cycle that began\nbefore today is not generated automatically: use trigger_recurring for it.\nOptional withholding via `wht_type` NONE|PPH21|PPH23, `wht_rate`, `wht_gross_up`; gross-up\nraises the invoice so that after the client withholds PPh you still\nreceive the full base amount. Autonomous."
 	descTrigger        = "Manually trigger one recurring cycle for a template — idempotent per\n(template_id, cycle_key). Autonomous."
 	descCreateProject  = "Create a project. Autonomous."
 	descUpdateProject  = "Edit a project. `changes` keys are ProjectUpdate field names — the same\nnames `create_project` takes (e.g. code, name, currency, status,\ncontract_value, notes, active). Autonomous.\n\nUnknown keys are rejected rather than applied, so a near-miss like\n\"project_name\" errors instead of being dropped by Pydantic's default\nextra=\"ignore\" while the tool still reports success."
@@ -879,7 +879,7 @@ func registerWriteTools(s *mcp.Server, d Deps) {
 		if err != nil {
 			return Object{}, err
 		}
-		out, err := invoices.CreateTemplate(ctx, tx, create)
+		out, err := invoices.CreateTemplate(ctx, tx, create, platform.TodayUTC(d.Clock))
 		if err != nil {
 			return Object{}, refuseDomain(err)
 		}

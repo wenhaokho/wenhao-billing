@@ -46,6 +46,10 @@ type Schedule struct {
 	EndMode        string
 	EndDate        *time.Time
 	EndAfterCycles *int
+	// BillFrom, when set, is the day the template was created, resumed or
+	// rescheduled: the scan never generates a cycle that began before it
+	// (Go's own, PORT-NOTES 173).
+	BillFrom *time.Time
 }
 
 // Cycle is one billing cycle: its 0-based index since Start and its first day.
@@ -108,6 +112,13 @@ func Parse(cfg map[string]any) (Schedule, error) {
 			return Schedule{}, fail("end_mode=AFTER_N requires positive integer end_after_cycles")
 		}
 		s.EndAfterCycles = &c
+	}
+	if cfg["bill_from"] != nil {
+		from, err := parseDate(cfg["bill_from"], "bill_from")
+		if err != nil {
+			return Schedule{}, err
+		}
+		s.BillFrom = &from
 	}
 	return s, nil
 }
@@ -315,7 +326,8 @@ func truthy(v any) bool {
 
 // CycleKeyFor is _cycle_key_for (workers/tasks/recurring.py:29-44): the ISO
 // cycle-start date if a cycle is due today. A paused, malformed or not-due
-// template gives false, so one bad template cannot stop the scan.
+// template gives false, so one bad template cannot stop the scan; so does a
+// cycle that began before BillFrom.
 func CycleKeyFor(cfg map[string]any, today time.Time) (string, bool) {
 	if IsPaused(cfg) {
 		return "", false
@@ -325,7 +337,7 @@ func CycleKeyFor(cfg map[string]any, today time.Time) (string, bool) {
 		return "", false
 	}
 	c, ok := s.Current(today)
-	if !ok {
+	if !ok || (s.BillFrom != nil && c.Start.Before(*s.BillFrom)) {
 		return "", false
 	}
 	return Key(c), true

@@ -218,7 +218,7 @@ func (q *Queries) GetInvoiceForUpdate(ctx context.Context, invoiceID uuid.UUID) 
 
 const getLatestInvoiceOfCustomer = `-- name: GetLatestInvoiceOfCustomer :one
 SELECT invoice_id, issue_date FROM invoices
-WHERE customer_id = $1
+WHERE customer_id = $1 AND is_template = false AND status NOT IN ('DRAFT', 'VOID')
 ORDER BY issue_date DESC NULLS FIRST, created_at DESC, invoice_id DESC
 LIMIT 1
 `
@@ -229,7 +229,8 @@ type GetLatestInvoiceOfCustomerRow struct {
 }
 
 // customers.py:165-170: the latest issue date (a NULL one first, as Postgres
-// orders Python's DESC), then the newest.
+// orders Python's DESC), then the newest. Only issued invoices: the customer
+// page shows it as the last item sent, so no template, DRAFT or VOID one.
 func (q *Queries) GetLatestInvoiceOfCustomer(ctx context.Context, customerID pgtype.UUID) (GetLatestInvoiceOfCustomerRow, error) {
 	row := q.db.QueryRow(ctx, getLatestInvoiceOfCustomer, customerID)
 	var i GetLatestInvoiceOfCustomerRow
@@ -898,12 +899,12 @@ func (q *Queries) ListInvoicesBy(ctx context.Context, arg ListInvoicesByParams) 
 
 const listInvoicesOfCustomer = `-- name: ListInvoicesOfCustomer :many
 SELECT invoice_id, customer_id, invoice_type, currency, amount, balance_due, status, billing_cycle_ref, issue_date, due_date, created_at, invoice_number, po_so_number, subtotal, discount_type, discount_value, notes, footer, payment_terms, is_template, project_id, source_quote_id, coverage_start, coverage_end, internal_note, wht_type, wht_rate, wht_gross_up, wht_base, wht_amount, wht_booked FROM invoices
-WHERE customer_id = $1
+WHERE customer_id = $1 AND is_template = false
 ORDER BY issue_date DESC NULLS FIRST, created_at DESC, invoice_id DESC
 `
 
-// customers.py:204-219: every invoice of the customer, templates included,
-// latest issue date first (NULLs first), no limit.
+// customers.py:204-219: every invoice of the customer, never templates (Python
+// listed them), latest issue date first (NULLs first), no limit.
 func (q *Queries) ListInvoicesOfCustomer(ctx context.Context, customerID pgtype.UUID) ([]Invoice, error) {
 	rows, err := q.db.Query(ctx, listInvoicesOfCustomer, customerID)
 	if err != nil {
@@ -1087,13 +1088,14 @@ func (q *Queries) ListLinesOfInvoices(ctx context.Context, invoiceIds []uuid.UUI
 
 const listOpenInvoicesOfCustomer = `-- name: ListOpenInvoicesOfCustomer :many
 SELECT invoice_id, customer_id, invoice_type, currency, amount, balance_due, status, billing_cycle_ref, issue_date, due_date, created_at, invoice_number, po_so_number, subtotal, discount_type, discount_value, notes, footer, payment_terms, is_template, project_id, source_quote_id, coverage_start, coverage_end, internal_note, wht_type, wht_rate, wht_gross_up, wht_base, wht_amount, wht_booked FROM invoices
-WHERE customer_id = $1 AND status IN ('DRAFT', 'OPEN', 'SENT', 'PARTIAL')
+WHERE customer_id = $1 AND is_template = false
+  AND status IN ('DRAFT', 'OPEN', 'SENT', 'PARTIAL')
 ORDER BY due_date ASC, created_at ASC, invoice_id ASC
 `
 
 // The billing summary's open invoices (customers.py:157-164): DRAFT, OPEN,
-// SENT and PARTIAL, templates included, due date ascending (NULLs last), then
-// creation.
+// SENT and PARTIAL, never templates (Python counted them), due date ascending
+// (NULLs last), then creation.
 func (q *Queries) ListOpenInvoicesOfCustomer(ctx context.Context, customerID pgtype.UUID) ([]Invoice, error) {
 	rows, err := q.db.Query(ctx, listOpenInvoicesOfCustomer, customerID)
 	if err != nil {

@@ -252,17 +252,19 @@ ORDER BY customer_id, currency;
 
 -- name: ListOpenInvoicesOfCustomer :many
 -- The billing summary's open invoices (customers.py:157-164): DRAFT, OPEN,
--- SENT and PARTIAL, templates included, due date ascending (NULLs last), then
--- creation.
+-- SENT and PARTIAL, never templates (Python counted them), due date ascending
+-- (NULLs last), then creation.
 SELECT * FROM invoices
-WHERE customer_id = @customer_id AND status IN ('DRAFT', 'OPEN', 'SENT', 'PARTIAL')
+WHERE customer_id = @customer_id AND is_template = false
+  AND status IN ('DRAFT', 'OPEN', 'SENT', 'PARTIAL')
 ORDER BY due_date ASC, created_at ASC, invoice_id ASC;
 
 -- name: GetLatestInvoiceOfCustomer :one
 -- customers.py:165-170: the latest issue date (a NULL one first, as Postgres
--- orders Python's DESC), then the newest.
+-- orders Python's DESC), then the newest. Only issued invoices: the customer
+-- page shows it as the last item sent, so no template, DRAFT or VOID one.
 SELECT invoice_id, issue_date FROM invoices
-WHERE customer_id = $1
+WHERE customer_id = $1 AND is_template = false AND status NOT IN ('DRAFT', 'VOID')
 ORDER BY issue_date DESC NULLS FIRST, created_at DESC, invoice_id DESC
 LIMIT 1;
 
@@ -276,10 +278,10 @@ GROUP BY currency
 ORDER BY currency;
 
 -- name: ListInvoicesOfCustomer :many
--- customers.py:204-219: every invoice of the customer, templates included,
--- latest issue date first (NULLs first), no limit.
+-- customers.py:204-219: every invoice of the customer, never templates (Python
+-- listed them), latest issue date first (NULLs first), no limit.
 SELECT * FROM invoices
-WHERE customer_id = $1
+WHERE customer_id = $1 AND is_template = false
 ORDER BY issue_date DESC NULLS FIRST, created_at DESC, invoice_id DESC;
 
 -- name: ListUserEmails :many

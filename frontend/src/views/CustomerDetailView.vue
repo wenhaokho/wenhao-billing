@@ -72,8 +72,8 @@ interface InvoiceRow {
   amount: string;
   balance_due: string;
   status: string;
-  issue_date: string;
-  due_date: string;
+  issue_date: string | null;
+  due_date: string | null;
 }
 
 interface CurrencyAmount {
@@ -140,10 +140,12 @@ function daysUntilDue(dueDate: string): number {
 
 function isOverdue(row: InvoiceRow): boolean {
   if (row.status !== "OPEN" && row.status !== "SENT" && row.status !== "PARTIAL") return false;
+  if (!row.due_date) return false;
   return daysUntilDue(row.due_date) < 0;
 }
 
 function dueLabel(row: InvoiceRow): string {
+  if (!row.due_date) return "—";
   const days = daysUntilDue(row.due_date);
   if (days < 0) return `Due ${Math.abs(days)} days ago`;
   if (days === 0) return "Due today";

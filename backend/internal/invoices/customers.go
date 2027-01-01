@@ -36,8 +36,8 @@ type CurrencyAmount struct {
 }
 
 // BillingSummary is a customer's open invoices by type, what is owed and what
-// was paid, and the latest invoice. Recurring templates are included in the
-// lists and in total_unpaid, as Python does.
+// was paid, and the latest issued invoice. Recurring templates are left out:
+// they bill nothing themselves (Python counted them as unpaid drafts).
 type BillingSummary struct {
 	Milestone        []InvoiceOut     `json:"milestone" nullable:"false"`
 	Recurring        []InvoiceOut     `json:"recurring" nullable:"false"`
@@ -77,11 +77,11 @@ func registerCustomerViews(api huma.API, r routes) {
 	}), r.customerBalances)
 	huma.Register(api, platform.Admin(huma.Operation{
 		OperationID: "customers-billing-summary", Method: http.MethodGet, Path: prefix + "/{customer_id}/billing-summary", Tags: tags,
-		Summary: "A customer's open invoices, totals owed and paid, and latest invoice", Errors: []int{http.StatusNotFound},
+		Summary: "A customer's open invoices, totals owed and paid, and latest issued invoice", Errors: []int{http.StatusNotFound},
 	}), r.billingSummary)
 	huma.Register(api, platform.Admin(huma.Operation{
 		OperationID: "customers-invoices", Method: http.MethodGet, Path: prefix + "/{customer_id}/invoices", Tags: tags,
-		Summary: "Every invoice of a customer (templates too), latest issue date first", Errors: []int{http.StatusNotFound},
+		Summary: "Every invoice of a customer (never templates), latest issue date first", Errors: []int{http.StatusNotFound},
 	}), r.customerInvoices)
 }
 

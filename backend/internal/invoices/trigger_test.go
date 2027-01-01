@@ -517,7 +517,7 @@ func TestTriggerWaitsForATemplatePut(t *testing.T) {
 	}
 
 	child, waited := triggerDuring(t, a, tpl.InvoiceID, func(tx pgx.Tx) error {
-		_, err := updateTemplate(t.Context(), tx, tpl.InvoiceID, put)
+		_, err := updateTemplate(t.Context(), tx, tpl.InvoiceID, put, day("2026-01-15"))
 		return err
 	})
 	if !waited {
